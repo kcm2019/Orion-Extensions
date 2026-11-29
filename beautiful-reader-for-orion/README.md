@@ -1,4 +1,36 @@
-# Beautiful Reader for Orion — v1.21.1
+# Beautiful Reader for Orion — v1.21.2
+
+## What's new in v1.21.2
+
+The double-image issue, put to bed. Kurt's
+ournews.ai article rendered its lead photo twice.
+Measured on the real page: the photo reaches the
+page under two different URLs — the direct CDN
+URL (og:image, which becomes the reader's hero)
+and the site's image-optimizer proxy in the body
+(Next.js: /_next/image?url=<encoded original>).
+imageIdentity compared photos by filename stem,
+and the proxy URL's stem is just "image", so the
+hero-in-body suppression never matched and both
+copies rendered.
+
+Fix: imageIdentity now unwraps optimizer proxies
+before computing identity — when a query parameter
+carries the real URL (url / u / src / image / img
+/ file, as Next.js, weserv and similar proxies do),
+identity is computed on the real URL; WordPress
+Photon URLs (i0.wp.com/<host>/<path>) are likewise
+rebuilt to the original. Every dedupe consumer
+benefits at once: hero suppression, in-article
+image dedupe, the saved-article offline cache and
+the late-image sweep. Distinct photos keep
+distinct identities (checked).
+
+Verified on the real ournews.ai page: the lead
+photo renders exactly once, no identity renders
+twice. New suite e2e-proxyimg.js (12 checks);
+full battery 43 suites green.
+
 
 ## What's new in v1.21.1
 

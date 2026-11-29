@@ -101,10 +101,47 @@
   // render twice — head hero plus body block. Distinct assets
   // keep distinct stems (CDN ids are random), so this merges
   // variants of one photo, not neighbours in a gallery.
+  // Image-proxy unwrapping (v1.21.2): the same photo
+  // often reaches the page twice under two different
+  // URLs — the original (og:image, JSON-LD) and an
+  // optimizer proxy in the body. Next.js serves body
+  // images as /_next/image?url=<encoded original>, so
+  // the proxy's filename stem is just "image" and the
+  // stem dedupe never matched it against the hero —
+  // Kurt's ournews.ai article showed its lead photo
+  // twice. When a query parameter carries the real
+  // URL, identity is computed on the real URL. Also
+  // unwraps WordPress Photon (i0.wp.com/<host>/<path>).
+  function unwrapImageProxy(url) {
+    var cur = url;
+    for (var depth = 0; depth < 2; depth++) {
+      var u;
+      try { u = new URL(cur); } catch (e) { break; }
+      if (/^i\d\.wp\.com$/i.test(u.hostname)) {
+        var seg = u.pathname.split('/').filter(function (s) { return !!s; });
+        if (seg.length >= 2 && seg[0].indexOf('.') > 0) {
+          cur = 'https://' + seg[0] + '/' + seg.slice(1).join('/');
+          continue;
+        }
+      }
+      var inner = null;
+      var keys = ['url', 'u', 'src', 'image', 'img', 'file'];
+      for (var k = 0; k < keys.length; k++) {
+        var v = u.searchParams.get(keys[k]);
+        if (!v) continue;
+        if (/^(https?:)?\/\//i.test(v)) { inner = v; break; }
+        if (v.charAt(0) === '/' && /\.(jpe?g|png|webp|gif|avif|svg)([?#]|$)/i.test(v)) { inner = v; break; }
+      }
+      if (!inner) break;
+      try { cur = new URL(inner, cur).href; } catch (e) { break; }
+    }
+    return cur;
+  }
+
   function imageIdentity(url) {
     if (!url) return '';
     try {
-      var u = new URL(url);
+      var u = new URL(unwrapImageProxy(url));
       var path = u.pathname.replace(/\/+$/, '');
       var slash = path.lastIndexOf('/');
       var dir = slash >= 0 ? path.slice(0, slash + 1) : '';

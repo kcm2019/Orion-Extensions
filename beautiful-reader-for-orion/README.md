@@ -1,4 +1,22 @@
-# Beautiful Reader for Orion — v1.21.2
+# Beautiful Reader for Orion — v1.21.3
+
+## What's new in v1.21.3
+
+Resume banner dismissal, per Kurt's spec. The
+"Resume at N%" pill on a previously read article
+now disappears when you scroll past the resume
+point, as well as after 10 seconds (previously it
+only had a flat 9-second timer). All three exits —
+tap, scroll-past, timeout — run through one
+dismissal path that fades the banner out and tears
+down its timer and scroll listener, so nothing
+lingers after it is gone. Scrolling without
+reaching the resume point leaves it up.
+
+New suite e2e-resume.js (8 checks, including a real
+10-second timer case); full battery 44 suites
+green.
+
 
 ## What's new in v1.21.2
 

@@ -164,7 +164,7 @@
     '.br-pagebreak:before,.br-pagebreak:after{content:"";flex:1;height:1px;background:var(--br-faint)}',
     '.br-status{text-align:center;color:var(--br-secondary);font:500 13px -apple-system,system-ui,sans-serif;padding:26px 0 6px}',
     '.br-resume{position:sticky;bottom:18px;margin:0 auto;width:max-content;max-width:90%;background:#0A84FF;color:#fff;',
-    'font:600 13px -apple-system,system-ui,sans-serif;padding:9px 16px;border-radius:999px;box-shadow:0 8px 24px rgba(10,132,255,.4);text-align:center}',
+    'font:600 13px -apple-system,system-ui,sans-serif;padding:9px 16px;border-radius:999px;box-shadow:0 8px 24px rgba(10,132,255,.4);text-align:center;transition:opacity .25s ease,transform .25s ease}',
     '.br-backdrop{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .26s ease}',
     '.br-backdrop.br-on{opacity:1;pointer-events:auto}',
     '.br-sheet{position:fixed;top:calc(env(safe-area-inset-top,0px) + 58px);right:12px;z-index:6;',
@@ -3365,13 +3365,35 @@
       if (rec && rec.frac > 0.03 && rec.frac < 0.97 && S.reader) {
         var banner = el('button', 'br-resume', 'Resume at ' + Math.round(rec.frac * 100) + '% ↓');
         banner.style.border = '0'; banner.style.cursor = 'pointer';
+        // The banner dismisses three ways (v1.21.3,
+        // Kurt's spec): tapped, scrolled past the
+        // resume point, or after 10 seconds. All paths
+        // run through dismissResume so the timers and
+        // the scroll listener never outlive the banner.
+        var dismissed = false;
+        var autoTimer = 0;
+        var onResumeScroll = function () {
+          if (!S.reader) return;
+          var max = S.reader.scrollHeight - S.reader.clientHeight;
+          if (max > 0 && S.reader.scrollTop >= rec.frac * max - 2) dismissResume();
+        };
+        var dismissResume = function () {
+          if (dismissed) return;
+          dismissed = true;
+          if (autoTimer) clearTimeout(autoTimer);
+          if (S.reader) S.reader.removeEventListener('scroll', onResumeScroll);
+          banner.style.opacity = '0';
+          banner.style.transform = 'translateY(6px)';
+          setTimeout(function () { if (banner.parentNode) banner.remove(); }, 260);
+        };
         banner.addEventListener('click', function () {
           var max = S.reader.scrollHeight - S.reader.clientHeight;
           if (max > 0) S.reader.scrollTo({ top: rec.frac * max, behavior: 'smooth' });
-          banner.remove();
+          dismissResume();
         });
         S.content.appendChild(banner);
-        setTimeout(function () { if (banner.parentNode) banner.remove(); }, 9000);
+        S.reader.addEventListener('scroll', onResumeScroll, { passive: true });
+        autoTimer = setTimeout(dismissResume, 10000);
       }
       restoreHighlights();
     }, 60);

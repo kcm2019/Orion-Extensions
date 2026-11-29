@@ -1,4 +1,18 @@
-# Beautiful Reader for Orion — v1.21.3
+# Beautiful Reader for Orion — v1.21.4
+
+## What's new in v1.21.4
+
+New icon. The old flat blue book is replaced with
+an icon that says what the project does: a clean
+open book with tidy text lines on the #0A84FF
+brand blue, with a small spark for the cleaned-up
+article — a cluttered page turned into calm
+reading. Readable at toolbar size (48 px).
+Icon-only release on the v1.21.3 code line: no
+reader behaviour changes. New icon48.png /
+icon96.png (plus a 1024 px master in the source
+icons folder).
+
 
 ## What's new in v1.21.3
 

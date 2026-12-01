@@ -10,16 +10,6 @@ var store = null;
 var viewEl = document.getElementById('view');
 var headsub = document.getElementById('headsub');
 
-/* When the popup page is embedded in the in-page menu panel
- * (tracker.js long-press), announce that this context is alive
- * and rendered, so the panel keeps the embed instead of swapping
- * in its fallback. In the real toolbar popup this is a no-op. */
-function announceToParent() {
-  try {
-    if (window.parent && window.parent !== window) window.parent.postMessage('hyo-popup-alive', '*');
-  } catch (e) {}
-}
-
 function el(tag, cls, text) {
   var e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -91,21 +81,51 @@ function renderHome() {
   var holder = el('div', '');
   holder.appendChild(el('div', 'loading', 'Loading streaming sites…'));
   viewEl.appendChild(holder);
-  fetch('https://fmhy.net/video')
-    .then(function (r) { return r.text(); })
-    .then(function (html) {
-      var sections = parseCategory(html);
-      holder.innerHTML = '';
-      if (!sections.length) {
-        holder.appendChild(el('div', 'empty', 'Could not read the streaming page. Use Open full app below.'));
-        return;
-      }
-      renderPopShelves(holder, sections);
-    })
-    .catch(function () {
-      holder.innerHTML = '';
-      holder.appendChild(el('div', 'empty', 'Could not load streaming sites \u2014 check your connection, or use Open full app below.'));
-    });
+  loadShelves(holder, 1);
+}
+
+/* Shelves load with a timeout and automatic retries (v0.12.7):
+ * the old bare fetch() could hang forever in a wedged popup
+ * context, leaving the menu stuck on "Loading streaming sites…"
+ * until the browser was refreshed. Now a hung or failed load
+ * retries on its own (3 attempts), and if all fail the row is
+ * tappable to retry again — every icon click gets a menu that
+ * keeps trying instead of a dead one. */
+function fetchTextTimeout(url, ms) {
+  return new Promise(function (resolve, reject) {
+    var done = false;
+    var t = setTimeout(function () { if (!done) { done = true; reject(new Error('timeout')); } }, ms);
+    try {
+      fetch(url).then(function (r) { return r.text(); }).then(function (txt) {
+        if (!done) { done = true; clearTimeout(t); resolve(txt); }
+      }, function (e) { if (!done) { done = true; clearTimeout(t); reject(e); } });
+    } catch (e) { if (!done) { done = true; clearTimeout(t); reject(e); } }
+  });
+}
+function loadShelves(holder, attempt) {
+  fetchTextTimeout('https://fmhy.net/video', 9000).then(function (html) {
+    var sections = parseCategory(html);
+    if (!sections.length) { shelfRetry(holder, attempt); return; }
+    holder.innerHTML = '';
+    renderPopShelves(holder, sections);
+  }).catch(function () { shelfRetry(holder, attempt); });
+}
+function shelfRetry(holder, attempt) {
+  if (attempt < 3) {
+    holder.innerHTML = '';
+    holder.appendChild(el('div', 'loading', 'Loading streaming sites… (retry ' + attempt + ')'));
+    setTimeout(function () { loadShelves(holder, attempt + 1); }, 700);
+    return;
+  }
+  holder.innerHTML = '';
+  var box = el('div', 'empty', 'Could not load streaming sites \u2014 tap to retry.');
+  box.style.cursor = 'pointer';
+  box.addEventListener('click', function () {
+    holder.innerHTML = '';
+    holder.appendChild(el('div', 'loading', 'Loading streaming sites…'));
+    loadShelves(holder, 1);
+  });
+  holder.appendChild(box);
 }
 
 /* Collapsible section: tap the header to fold/unfold its body.
@@ -349,9 +369,48 @@ document.getElementById('updx').addEventListener('click', function () {
 });
 document.getElementById('updcheck').addEventListener('click', function () { runUpdCheck(true); });
 
-H.loadStore().then(function (s) {
-  store = s;
-  renderHome();
-  if (U) { refreshUpdFromStore(); runUpdCheck(false); }
-  announceToParent();
-});
+/* Boot with a watchdog + retries (v0.12.7): in a wedged popup
+ * context the store load could pend forever and the menu opened
+ * blank/stuck until the browser was refreshed. If an attempt
+ * doesn't settle in 3.5 s (or rejects), boot retries on its own;
+ * after 3 attempts the view offers a tap-to-retry row instead of
+ * sitting dead. Every icon click therefore gets a fresh,
+ * self-healing load. */
+var bootTries = 0;
+function boot() {
+  bootTries++;
+  var settled = false;
+  var wd = setTimeout(function () {
+    if (!settled) { settled = true; bootRetryOrFail(); }
+  }, 3500);
+  function fail() {
+    if (settled) return;
+    settled = true;
+    clearTimeout(wd);
+    bootRetryOrFail();
+  }
+  try {
+    H.loadStore().then(function (s) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(wd);
+      store = s;
+      renderHome();
+      if (U) { refreshUpdFromStore(); runUpdCheck(false); }
+    }, fail);
+  } catch (e) { fail(); }
+}
+function bootRetryOrFail() {
+  if (bootTries < 3) { setTimeout(boot, 400); return; }
+  viewEl.innerHTML = '';
+  var box = el('div', 'empty', 'The menu didn\u2019t load \u2014 tap to retry.');
+  box.style.cursor = 'pointer';
+  box.addEventListener('click', function () {
+    bootTries = 0;
+    viewEl.innerHTML = '';
+    viewEl.appendChild(el('div', 'loading', 'Loading\u2026'));
+    boot();
+  });
+  viewEl.appendChild(box);
+}
+boot();

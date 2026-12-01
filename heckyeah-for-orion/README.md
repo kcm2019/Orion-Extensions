@@ -1,3 +1,28 @@
+# HeckYeah for Orion — v0.12.7
+
+Revert + the fix in the popup itself, per Kurt's correction:
+- The v0.12.6 pill-on-every-page change is REMOVED (he never
+  asked for it, and the pill-visible case never failed): the
+  pill is back to armed/streaming pages only, tap = Recent
+  sheet. The long-press in-page menu panel, the popup embed
+  announce, and the web-accessible-resources entry are gone.
+- The actual failure — clicking the extension icon and getting
+  a menu that doesn't load — is fixed where it lives, in the
+  popup, with retries:
+  - Boot watchdog: if the store load doesn't settle in 3.5 s
+    (or rejects), boot retries automatically (3 attempts);
+    after that, a "didn't load — tap to retry" row replaces
+    the dead screen.
+  - The streaming-shelves fetch (previously a bare fetch()
+    that could hang forever, leaving "Loading streaming
+    sites…" stuck) now has a 9 s timeout, 3 automatic
+    attempts, then a tap-to-retry row.
+  - Every icon click opens a fresh popup context, so every
+    click gets this self-healing load. (If Orion swallows the
+    tap so completely that no popup appears at all, no
+    extension code runs — that part is Orion's surface; what
+    this guarantees is the menu LOADS whenever it opens.)
+
 # HeckYeah for Orion — v0.12.6
 
 The menu always comes up, Orion bug or not:

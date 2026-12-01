@@ -1,5 +1,5 @@
 'use strict';
-/* Popup Blocker for Orion — background (v1.2.0)
+/* Popup Blocker for Orion — background (v1.3.0)
  * One job: open a blocked popup's URL in a real tab when the user
  * taps Open in the panel. tabs.create is extension-privileged, so
  * no popup blocker (including this one) can stop it. If Orion's
@@ -18,6 +18,93 @@
   try { if (typeof browser !== 'undefined') api = browser; } catch (e) {}
   if (!api) { try { if (typeof chrome !== 'undefined') api = chrome; } catch (e) {} }
   if (!api || !api.runtime || !api.runtime.onMessage) return;
+
+  /* -------- v1.3 redirect shield --------
+   * Evidence (atlantic.bz, Dec 1 2026): after the popup route,
+   * the same ad host also arrives as a SAME-TAB redirect with no
+   * click at all. Page JS cannot cancel a location navigation,
+   * so the background does it: content reports every blocked
+   * popup host per tab; a main-frame GET navigation to one of
+   * those hosts (cross-site vs the page's own host) is cancelled
+   * unless the user intended that exact URL (a genuine link
+   * click reported as nav-intent, or the panel's Current tab).
+   * Fail-open everywhere: any error, missing API, or doubt
+   * returns {} and the navigation proceeds.
+   */
+  var shieldBlocked = {}; // tabId -> { host: expires }
+  var shieldAllow = {};   // tabId -> [{ url, expires }]
+  var shieldPageHost = {}; // tabId -> host of the page that reported
+  var SHIELD_BLOCK_MS = 5 * 60 * 1000;
+  var SHIELD_ALLOW_MS = 10 * 1000;
+
+  function shieldTabId(sender) {
+    try { return sender && sender.tab && typeof sender.tab.id === 'number' ? sender.tab.id : null; }
+    catch (e) { return null; }
+  }
+  function prune(map, now) {
+    Object.keys(map).forEach(function (k) { if (map[k] < now) delete map[k]; });
+  }
+
+  api.runtime.onMessage.addListener(function (msg, sender) {
+    if (!msg) return undefined;
+    var tabId = shieldTabId(sender);
+    if (tabId === null) return undefined;
+    try {
+      if (msg.type === 'opb-blocked-note' && msg.host) {
+        var hosts = shieldBlocked[tabId] || (shieldBlocked[tabId] = {});
+        hosts[msg.host] = Date.now() + SHIELD_BLOCK_MS;
+        try {
+          if (sender.tab.url) shieldPageHost[tabId] = new URL(sender.tab.url).hostname;
+        } catch (e) {}
+      } else if (msg.type === 'opb-allow-nav' && msg.url) {
+        var list = shieldAllow[tabId] || (shieldAllow[tabId] = []);
+        list.push({ url: msg.url, expires: Date.now() + SHIELD_ALLOW_MS });
+        if (list.length > 20) list.splice(0, list.length - 20);
+      }
+    } catch (e) {}
+    return undefined;
+  });
+
+  try {
+    if (api.webRequest && api.webRequest.onBeforeRequest) {
+      api.webRequest.onBeforeRequest.addListener(function (details) {
+        try {
+          if (!details || details.type !== 'main_frame') return {};
+          if (details.method && details.method !== 'GET') return {};
+          var u = new URL(details.url);
+          if (u.protocol !== 'http:' && u.protocol !== 'https:') return {};
+          var now = Date.now();
+          var allows = shieldAllow[details.tabId] || [];
+          for (var i = allows.length - 1; i >= 0; i--) {
+            if (allows[i].expires < now) { allows.splice(i, 1); continue; }
+            if (allows[i].url === details.url) { allows.splice(i, 1); return {}; }
+          }
+          if (shieldPageHost[details.tabId] && shieldPageHost[details.tabId] === u.hostname) return {};
+          var hosts = shieldBlocked[details.tabId];
+          if (hosts && hosts[u.hostname] && hosts[u.hostname] > now) {
+            try {
+              var m = api.tabs.sendMessage(details.tabId, {
+                type: 'opb-redirect-blocked', url: details.url,
+              });
+              if (m && typeof m.catch === 'function') m.catch(function () {});
+            } catch (e) {}
+            return { cancel: true };
+          }
+          return {};
+        } catch (e) { return {}; }
+      }, { urls: ['<all_urls>'], types: ['main_frame'] }, ['blocking']);
+    }
+  } catch (e) {}
+
+  try {
+    if (api.tabs && api.tabs.onRemoved) {
+      api.tabs.onRemoved.addListener(function (tabId) {
+        delete shieldBlocked[tabId];
+        delete shieldAllow[tabId];
+        delete shieldPageHost[tabId];
+      });
+    }
+  } catch (e) {}
 
   api.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (!msg || msg.type !== 'opb-open-tab' || !msg.url) return undefined;

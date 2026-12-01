@@ -1,5 +1,5 @@
 'use strict';
-/* Popup Blocker for Orion v1.2.0 (Firefox MV2) — content script.
+/* Popup Blocker for Orion v1.3.0 (Firefox MV2) — content script.
  *
  * Jobs:
  *  1. Inject page-hook.js into the page world at document_start
@@ -181,12 +181,31 @@
   var entries = []; // newest last
   var MAX_ENTRIES = 50;
 
+  // Tell the background redirect shield about blocked popup
+  // hosts and user-intended navigations (v1.3). Fire-and-forget;
+  // every failure mode is silent and changes nothing locally.
+  function bgSend(msg) {
+    try {
+      if (api && api.runtime && api.runtime.sendMessage) {
+        var p = api.runtime.sendMessage(msg);
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+  function noteBlockedToShield(entry) {
+    try {
+      var host = new URL(entry.url).hostname;
+      if (host) bgSend({ type: 'opb-blocked-note', host: host, url: entry.url });
+    } catch (e) {}
+  }
+
   function addEntry(entry, frameHost) {
     if (!entry || !entry.id) return;
     if (entries.some(function (x) { return x.id === entry.id; })) return;
     entry.frameHost = frameHost || '';
     entries.push(entry);
     if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
+    noteBlockedToShield(entry);
     onNewBlock();
   }
   function updateEntry(id, url) {
@@ -204,11 +223,20 @@
     var d = e.data;
     if (!d || d.__opb !== true) return;
     if (d.type === 'need-config') { pushConfig(); return; }
-    if (d.type === 'hook-ready') { if (e.source === window) hookReady = true; return; }
+    if (d.type === 'hook-ready') {
+      if (e.source === window) { hookReady = true; renderControls(); }
+      return;
+    }
+    if (d.type === 'nav-intent') {
+      // Genuine same-tab navigation the user chose: whitelist it
+      // with the redirect shield so it is never cancelled.
+      if (d.url) bgSend({ type: 'opb-allow-nav', url: d.url });
+      return;
+    }
     if (d.type === 'blocked') {
-      if (e.source !== window && d.from !== 'frame') return;
+      if (e.source !== window && d.from !== 'frame' && d.from !== 'frame-realm') return;
       if (IS_TOP) {
-        addEntry(d.entry, d.from === 'frame' ? d.frameHost : '');
+        addEntry(d.entry, (d.from === 'frame' || d.from === 'frame-realm') ? d.frameHost : '');
       }
       return;
     }
@@ -220,6 +248,26 @@
       addEntry(d.entry, d.frameHost);
     }
   });
+
+  // The background redirect shield stopped a same-tab redirect:
+  // surface it as a panel entry so it is visible and openable.
+  try {
+    if (api && api.runtime && api.runtime.onMessage) {
+      api.runtime.onMessage.addListener(function (msg) {
+        if (!msg || msg.type !== 'opb-redirect-blocked' || !msg.url) return;
+        if (!IS_TOP) return;
+        addEntry({
+          id: 'opb-redir-' + Date.now().toString(36),
+          kind: 'redirect',
+          url: msg.url,
+          pendingBlank: false,
+          target: '',
+          note: 'same-tab redirect to a blocked popup host, stopped by the redirect shield',
+          time: Date.now(),
+        }, '');
+      });
+    }
+  } catch (e) {}
 
   // Subframe: forward blocks to the top frame's panel.
   if (!IS_TOP) {
@@ -273,7 +321,10 @@
 
   function openInCurrentTab(entry) {
     if (!isOpenable(entry.url)) { setStatus('That URL can\'t be opened safely'); return; }
-    window.location.href = entry.url;
+    // Whitelist this exact navigation with the redirect shield
+    // first, then go (small delay so the message lands first).
+    bgSend({ type: 'opb-allow-nav', url: entry.url });
+    setTimeout(function () { window.location.href = entry.url; }, 60);
   }
 
   function copyUrl(entry) {
@@ -395,6 +446,7 @@
     '.act.secondary { background: #3a3a3c; font-weight: 400; }',
     '.act:disabled { opacity: .45; }',
     '.status { font-size: 11px; color: #ffd60a; padding: 0 12px 8px; min-height: 0; }',
+    '.hookline { font-size: 11px; color: #ff9f0a; padding: 0 12px 6px; }',
     '.foot { padding: 0 12px 10px; }',
     '.clear { background: transparent; border: 0; color: #ff453a; font-size: 12px; padding: 4px 0; }',
     '.upd { border-top: 1px solid #333336; margin-top: 6px; padding-top: 8px; }',
@@ -470,6 +522,9 @@
     var status = document.createElement('div');
     status.className = 'status';
 
+    var hookline = document.createElement('div');
+    hookline.className = 'hookline';
+
     var list = document.createElement('div');
     list.className = 'list';
 
@@ -519,6 +574,7 @@
 
     panel.appendChild(head);
     panel.appendChild(controls);
+    panel.appendChild(hookline);
     panel.appendChild(status);
     panel.appendChild(list);
     panel.appendChild(foot);
@@ -530,7 +586,7 @@
     document.documentElement.appendChild(host);
 
     ui = { host: host, shadow: shadow, pill: pill, badge: badge, panel: panel,
-           list: list, status: status, modeBtn: modeBtn, allowBtn: allowBtn, title: title,
+           list: list, status: status, hookline: hookline, modeBtn: modeBtn, allowBtn: allowBtn, title: title,
            upd: upd, updRow: updRow, updText: updText, updStatus: updStatus };
     renderControls();
     renderUpdateArea();
@@ -548,6 +604,12 @@
       ? '✓ Allowed on this site (tap to undo)'
       : 'Always allow this site';
     ui.title.textContent = 'Blocked popups (' + entries.length + ')';
+    if (ui.hookline) {
+      ui.hookline.textContent = hookReady
+        ? ''
+        : '⚠ Page hook not detected here — blocking may be inactive on this page';
+      ui.hookline.style.display = hookReady ? 'none' : 'block';
+    }
   }
 
   function setUiState(state) {

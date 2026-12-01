@@ -33,7 +33,23 @@ function makeHookEnv() {
   const documentStub = {
     addEventListener: function (t, fn) { (docListeners[t] ||= []).push(fn); },
     querySelectorAll: function () { return env.iframes; },
+    querySelector: function (sel) { return String(sel).includes('base') ? (env.baseEl || null) : null; },
+    createElement: function (tag) {
+      const el = {
+        tagName: String(tag).toUpperCase(), style: {},
+        addEventListener: function () {}, remove: function () {},
+        appendChild: function (c) { return c; },
+      };
+      if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+        el.contentWindow = { open: function (u) { env.createdNative.push(u); return { native: true }; } };
+        env.createdFrames.push(el);
+      }
+      return el;
+    },
   };
+  env.baseEl = null;
+  env.createdFrames = [];
+  env.createdNative = [];
   const sandbox = {
     console, URL, Date, Proxy,
     window: windowStub,
@@ -54,11 +70,17 @@ function makeHookEnv() {
       data: { __opb: true, from: 'content', type: 'config', mode, allowSite },
     }));
   };
-  const gesture = () => { (docListeners.pointerdown || []).forEach((fn) => fn({})); };
+  // v1.3: a "gesture" means a pointerdown on an interactive
+  // element (button). Text clicks are simulated separately.
+  const gesture = () => { (docListeners.pointerdown || []).forEach((fn) => fn({ target: { tagName: 'BUTTON' } })); };
+  const textGesture = () => { (docListeners.pointerdown || []).forEach((fn) => fn({ target: { tagName: 'P' } })); };
   const blocked = () => posted.filter((m) => m.type === 'blocked');
-  return { windowStub, docListeners, winListeners, posted, nativeCalls, sendConfig, gesture, blocked,
+  return { windowStub, docListeners, winListeners, posted, nativeCalls, sendConfig, gesture, textGesture, blocked,
            intervals, iframes: env.iframes, FakeHTMLElement, FakeForm, FakeEventTarget,
-           setIframes(f) { env.iframes = f; } };
+           setIframes(f) { env.iframes = f; },
+           setBase(el) { env.baseEl = el; },
+           createdFrames: env.createdFrames, createdNative: env.createdNative,
+           documentStub };
 }
 
 function protoAnchor(env, href, rect) {
@@ -534,5 +556,141 @@ const blankAnchor = {
     console.log('PASS 24 background startup check + content loads with checker');
   }
 
-  console.log('ALL 24 TESTS PASS');
+  // 25. v1.3 gesture scoping: Smart + click on plain text -> window.open blocked (atlantic.bz pattern)
+  {
+    const env = makeHookEnv();
+    env.sendConfig('smart', false);
+    env.textGesture();
+    const ret = env.windowStub.open('https://zyphylo.example.com/quill.html', '_blank');
+    assert.strictEqual(ret, null);
+    assert.strictEqual(env.blocked().length, 1);
+    assert.ok(env.blocked()[0].entry.note.includes('non-interactive'), env.blocked()[0].entry.note);
+    // and a click on a button still allows it in Smart
+    env.gesture();
+    const ret2 = env.windowStub.open('https://ok.example.com/', '_blank');
+    assert.ok(ret2 && ret2.native);
+    console.log('PASS 25 smart gesture scoping: text click blocked, button click allowed');
+  }
+
+  // 26. v1.3 <base target=_blank>: targetless anchor blocked in BOTH modes
+  {
+    const env = makeHookEnv();
+    env.setBase({ getAttribute: (k) => (k === 'target' ? '_blank' : null) });
+    const a = {
+      tagName: 'A', href: 'https://example.com/normal-link',
+      getAttribute: (k) => (k === 'target' ? null : 'https://example.com/normal-link'),
+    };
+    const ev = clickEv(a, true);
+    ev.target = { closest: () => a };
+    env.docListeners.click.forEach((fn) => fn(ev));
+    assert.strictEqual(ev.prevented, true, 'strict blocks base-target link');
+    assert.ok(env.blocked()[0].entry.note.includes('<base target>'));
+    const env2 = makeHookEnv();
+    env2.setBase({ getAttribute: (k) => (k === 'target' ? '_blank' : null) });
+    env2.sendConfig('smart', false);
+    const ev2 = clickEv(a, true);
+    ev2.target = { closest: () => a };
+    env2.docListeners.click.forEach((fn) => fn(ev2));
+    assert.strictEqual(ev2.prevented, true, 'smart also blocks base-target link');
+    console.log('PASS 26 <base target> popup blocked in strict and smart');
+  }
+
+  // 27. v1.3 <area> click blocked in strict
+  {
+    const env = makeHookEnv();
+    const area = {
+      tagName: 'AREA', href: 'https://ads.example.com/map',
+      getAttribute: (k) => (k === 'target' ? '_blank' : 'https://ads.example.com/map'),
+    };
+    const ev = clickEv(area, true);
+    ev.target = { closest: () => area };
+    env.docListeners.click.forEach((fn) => fn(ev));
+    assert.strictEqual(ev.prevented, true);
+    assert.strictEqual(env.blocked()[0].entry.kind, 'area');
+    console.log('PASS 27 image-map <area> popup blocked');
+  }
+
+  // 28. v1.3 synchronous frame defence: createElement('iframe') is wrapped immediately
+  {
+    const env = makeHookEnv();
+    const el = env.documentStub.createElement('iframe');
+    assert.ok(el.contentWindow, 'frame has a window');
+    const ret = el.contentWindow.open('https://ads.example.com/instant', '_blank');
+    assert.strictEqual(ret, null, 'pristine grab at creation time is already wrapped');
+    assert.strictEqual(env.createdNative.length, 0);
+    assert.strictEqual(env.blocked()[0].entry.kind, 'window.open (iframe)');
+    console.log('PASS 28 createElement iframe wrapped synchronously');
+  }
+
+  // 29. v1.3 self-replication: scanner injects the installer into an accessible frame document
+  {
+    const env = makeHookEnv();
+    const injected = [];
+    const childDoc = {
+      documentElement: {},
+      head: { appendChild(s) { injected.push(s.textContent || ''); return s; } },
+      createElement: () => ({ style: {}, remove() {} }),
+    };
+    const childWin = {
+      open: function () { return { native: true }; },
+      document: childDoc,
+    };
+    env.setIframes([{ contentWindow: childWin, addEventListener() {} }]);
+    env.intervals.forEach((fn) => fn());
+    assert.strictEqual(injected.length, 1, 'installer script injected into frame');
+    assert.ok(injected[0].includes('opbInstaller'), 'injected source is the installer');
+    console.log('PASS 29 hook self-replicates into accessible frame documents');
+  }
+
+  // 30. v1.3 redirect shield: blocked host cancelled, allow-nav + same-host pass
+  {
+    let wrListener = null;
+    const msgListeners = [];
+    const sandbox = {
+      console, URL,
+      browser: {
+        runtime: { onMessage: { addListener(fn) { msgListeners.push(fn); } } },
+        tabs: {
+          create: () => Promise.resolve({ id: 9 }),
+          sendMessage: () => Promise.resolve(),
+          onRemoved: { addListener() {} },
+        },
+        webRequest: { onBeforeRequest: { addListener(fn) { wrListener = fn; } } },
+      },
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(bgSrc, sandbox);
+    assert.ok(wrListener, 'webRequest listener registered');
+    const sender = { tab: { id: 7, url: 'https://stream.example.com/watch' } };
+    msgListeners.forEach((fn) => fn({ type: 'opb-blocked-note', host: 'zyphylo.example.com' }, sender, null));
+    const cancelled = wrListener({ type: 'main_frame', method: 'GET', tabId: 7, url: 'https://zyphylo.example.com/quill.html' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(cancelled)), { cancel: true });
+    const other = wrListener({ type: 'main_frame', method: 'GET', tabId: 7, url: 'https://discord.example.com/invite' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(other)), {});
+    msgListeners.forEach((fn) => fn({ type: 'opb-allow-nav', url: 'https://zyphylo.example.com/quill.html' }, sender, null));
+    const allowed = wrListener({ type: 'main_frame', method: 'GET', tabId: 7, url: 'https://zyphylo.example.com/quill.html' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(allowed)), {}, 'user-intended URL passes once');
+    const sameHost = wrListener({ type: 'main_frame', method: 'GET', tabId: 7, url: 'https://stream.example.com/other-page' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(sameHost)), {});
+    console.log('PASS 30 redirect shield cancels blocked-host nav, honors allow + page host');
+  }
+
+  // 31. v1.3 nav-intent: genuine same-tab link click is reported by the hook
+  {
+    const env = makeHookEnv();
+    const a = {
+      tagName: 'A', href: 'https://other.example.com/page',
+      getAttribute: (k) => (k === 'target' ? null : 'https://other.example.com/page'),
+    };
+    const ev = clickEv(a, true);
+    ev.target = { closest: () => a };
+    env.docListeners.click.forEach((fn) => fn(ev));
+    assert.strictEqual(ev.prevented, false);
+    const intents = env.posted.filter((m) => m.type === 'nav-intent');
+    assert.strictEqual(intents.length, 1);
+    assert.strictEqual(intents[0].url, 'https://other.example.com/page');
+    console.log('PASS 31 same-tab link click posts nav-intent');
+  }
+
+  console.log('ALL 31 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

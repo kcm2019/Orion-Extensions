@@ -1,4 +1,46 @@
-# Popup Blocker for Orion — v1.2.0
+# Popup Blocker for Orion — v1.3.0
+
+## What's new in v1.3.0 — stronger blocking
+
+Built from a live reproduction on atlantic.bz (Dec 1, 2026):
+a click on a plain paragraph opened a new tab to an ad host,
+and tabs were also redirected there in-tab with no click.
+
+- **Gesture scoping (Smart mode)** — a gesture only counts for
+  `window.open` if it landed on something interactive (link,
+  button, input, select, textarea). Popups fired from clicks
+  on text, divs, or the video element are blocked even in
+  Smart, noted as "popunder: opened from a click on a
+  non-interactive element". Strict is unchanged (blocks all).
+- **Synchronous frame defence** — `document.createElement`
+  and DOM insertion methods wrap a new frame's
+  `contentWindow.open` the moment the frame exists, closing
+  the same-task "create iframe, grab pristine open, call it"
+  race the 750 ms scanner could never win.
+- **Self-replication** — the hook injects itself into
+  accessible same-origin frame documents (about:blank,
+  srcdoc, blob: realms), giving those realms the full hook;
+  their blocks report to the top panel as frame blocks.
+- **`<base target>` counts** — a page-level
+  `<base target="_blank">` makes targetless links open new
+  tabs; those are now blocked in both modes. `<area>`
+  image-map popups are treated like links.
+- **Redirect shield (background)** — new `webRequest` /
+  `webRequestBlocking` permissions. Content reports each
+  blocked popup's host; a same-tab navigation to that host
+  within 5 minutes is cancelled and shown in the panel as a
+  stopped redirect. Genuine link clicks (reported as
+  nav-intents), the panel's "Current tab" open, and
+  same-host navigation always pass. Fail-open: any error or
+  missing API lets navigation proceed.
+- **Hook status line** — the panel now shows "Page hook not
+  detected here" when the page-world hook never checked in,
+  so a dead-hook page is diagnosable at a glance.
+- The v1.2 update checker is unchanged.
+
+Remove the old version in Orion before installing v1.3.
+
+---
 
 ## What's new in v1.2.0 — the update checker
 

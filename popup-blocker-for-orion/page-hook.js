@@ -1,51 +1,64 @@
 'use strict';
-/* Popup Blocker for Orion — page-world hook (v1.1.0)
+/* Popup Blocker for Orion — page-world hook (v1.3.0)
  *
- * v1.0 caught window.open and real _blank clicks. Streaming /
- * popunder sites route around both:
- *   1. They create an <a target=_blank> that is NEVER attached to
- *      the document (or is removed instantly) and call .click() on
- *      it — no document click listener ever fires.
- *   2. They call form.submit(), which by spec fires NO submit
- *      event, so a submit listener sees nothing.
- *   3. They dispatch synthetic click events with dispatchEvent().
- *   4. They swap an anchor's href between mousedown and click, so
- *      the link you pressed is not the link that opens.
- *   5. They cover the player with a giant transparent _blank
- *      overlay — your "click on the video" is a click on their ad
- *      link (popunder / click-anywhere).
- *   6. They grab a pristine window.open from a freshly created
- *      about:blank / srcdoc iframe before any blocker patches it.
+ * v1.3 — built from a live reproduction on atlantic.bz
+ * (Dec 1, 2026): a click on a plain paragraph of text opened a
+ * new tab to zyphylo.com, and tabs were also found redirected
+ * there in-tab with no click at all. No <base>, no iframes, no
+ * overlay in the rendered page — a document-level click handler
+ * spending the user's own gesture on window.open, plus a
+ * same-tab redirect fallback. Counters added:
  *
- * v1.1 counters, all in this hook:
- *   - Prototype intercepts: HTMLElement.prototype.click,
- *     HTMLFormElement.prototype.submit, and
- *     EventTarget.prototype.dispatchEvent for anchor clicks —
- *     these fire no matter where the element lives.
- *   - href-swap guard: the anchor + href seen at pointerdown is
- *     compared at click; a changed href is blocked in BOTH modes
- *     and reported as swapped.
- *   - Overlay guard: a _blank anchor covering >= 70% of the
- *     viewport is treated as a click-anywhere popunder and
- *     blocked even in Smart mode.
- *   - Iframe patcher: a MutationObserver + 750ms scan wraps
- *     contentWindow.open on every accessible frame (about:blank
- *     and srcdoc frames included), closing the clean-open grab.
- *   - Posts 'hook-ready' so content.js can verify the hook is
- *     alive on this page and retry injection another way if not.
+ *   - Gesture scoping (Smart mode): a gesture only "counts" for
+ *     window.open if it landed on something interactive (a link,
+ *     button, input, select, textarea, [role=button]). A click
+ *     on text, a div, or the VIDEO element that spawns a popup
+ *     is a popunder and is blocked even in Smart. Strict already
+ *     blocked all of these; this closes Smart's hole.
+ *   - Synchronous frame defence: document.createElement and
+ *     Node/Element insertion methods wrap a new frame's
+ *     contentWindow.open the moment the frame exists — the
+ *     same-task "create iframe, grab pristine open, call it,
+ *     remove iframe" sequence now hits the wrapper, not a race
+ *     against the 750ms scanner.
+ *   - Self-replication: the installer re-injects itself into
+ *     accessible same-origin frame documents (about:blank,
+ *     srcdoc, blob: realms that content scripts may never
+ *     reach), so those realms get the full hook — click guards
+ *     and prototypes included — and report back to the top
+ *     frame as 'frame-realm' messages.
+ *   - <base target> counts: an anchor/form with no target of its
+ *     own still opens a new tab when the document sets
+ *     <base target="_blank">. Effective target is computed and
+ *     base-forced popups are blocked in BOTH modes (you never
+ *     chose a new-tab link; the page default did).
+ *   - <area> image-map elements are treated like anchors.
+ *   - nav-intent posts: genuine same-tab link/form navigations
+ *     are reported to content.js, which tells the background
+ *     redirect shield to let that exact navigation through.
  *
- * Config (from content.js): { mode: 'strict'|'smart', allowSite }.
- * Default before config arrives: strict, not allowlisted.
+ * v1.1 heritage (unchanged in spirit): prototype intercepts for
+ * detached .click() / form.submit() / synthetic dispatchEvent,
+ * href-swap guard, >=70%-viewport overlay guard, fake window
+ * for about:blank, MutationObserver + scan iframe patcher,
+ * hook-ready handshake.
+ *
+ * The whole installer is a named function so it can stringify
+ * itself for replication into child frames.
  */
-(function () {
+function opbInstaller() {
   if (window.__opbHooked) return;
   window.__opbHooked = true;
 
+  var INSTALLER_SRC = '(' + opbInstaller.toString() + ')();';
   var config = { mode: 'strict', allowSite: false };
   var seq = 0;
   var lastGestureAt = 0;
+  var lastGestureInteractive = false;
+  var gestureSeen = false;
   var allowNext = null; // { url, expires }
   var lastDown = null; // { el, href, time } for the href-swap guard
+  var knownFrames = []; // child windows we forward config to
 
   function resolve(raw) {
     if (raw == null || raw === '') return 'about:blank';
@@ -54,6 +67,16 @@
   }
   function post(msg) {
     try { msg.__opb = true; window.postMessage(msg, '*'); } catch (e) {}
+    try {
+      if (window.top && window.top !== window) {
+        var copy = {};
+        for (var k in msg) copy[k] = msg[k];
+        copy.__opb = true;
+        copy.from = 'frame-realm';
+        try { copy.frameHost = window.location.hostname; } catch (e) {}
+        window.top.postMessage(copy, '*');
+      }
+    } catch (e) {}
   }
   function reportBlocked(kind, rawUrl, targetName, note) {
     seq += 1;
@@ -73,21 +96,36 @@
     post({ type: 'blocked-update', id: id, url: url });
   }
 
-  /* ---------------- gesture tracking ---------------- */
-  ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (type) {
+  /* ---------------- gesture tracking + scoping ---------------- */
+  function isInteractiveTarget(node) {
+    if (!node) return false;
     try {
-      document.addEventListener(type, function (e) {
-        lastGestureAt = Date.now();
-        var a = anchorOf(e && e.target);
-        if (a) {
-          lastDown = { el: a, href: a.href || '', time: Date.now() };
-        }
-      }, true);
+      var tag = node.tagName || '';
+      if (tag === 'VIDEO' || tag === 'AUDIO' || tag === 'CANVAS') return false;
+      if (tag === 'A' || tag === 'AREA' || tag === 'BUTTON' || tag === 'INPUT' ||
+          tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'LABEL' || tag === 'SUMMARY') return true;
+      if (typeof node.closest === 'function') {
+        return !!node.closest('a, area, button, input, select, textarea, label, form, [role="button"], [role="link"]');
+      }
     } catch (e) {}
+    return false;
+  }
+  function noteGesture(e, snapshotAnchor) {
+    lastGestureAt = Date.now();
+    gestureSeen = true;
+    lastGestureInteractive = isInteractiveTarget(e && e.target);
+    // The href-swap guard snapshots at PRESS time only: a click
+    // handler runs after any swap, so snapshotting on click
+    // would overwrite the evidence.
+    if (snapshotAnchor) {
+      var a = anchorOf(e && e.target);
+      if (a) lastDown = { el: a, href: a.href || '', time: Date.now() };
+    }
+  }
+  ['pointerdown', 'mousedown', 'touchstart', 'keydown'].forEach(function (type) {
+    try { document.addEventListener(type, function (e) { noteGesture(e, true); }, true); } catch (e) {}
   });
-  try {
-    document.addEventListener('click', function () { lastGestureAt = Date.now(); }, true);
-  } catch (e) {}
+  try { document.addEventListener('click', function (e) { noteGesture(e, false); }, true); } catch (e) {}
 
   function hasGesture() {
     try {
@@ -95,6 +133,14 @@
           window.navigator.userActivation.isActive) return true;
     } catch (e) {}
     return Date.now() - lastGestureAt < 1000;
+  }
+  // Smart-mode popup allowance: a recent gesture AND it landed on
+  // something interactive (or we never saw it, e.g. it predates
+  // the hook — don't punish what we can't judge).
+  function gestureAllowsOpen() {
+    if (!hasGesture()) return false;
+    if (!gestureSeen) return true;
+    return lastGestureInteractive;
   }
   function tokenAllows(url) {
     if (!allowNext) return false;
@@ -106,12 +152,12 @@
     return false;
   }
 
-  /* ---------------- shared anchor helpers ---------------- */
+  /* ---------------- anchor / target helpers ---------------- */
   function anchorOf(node) {
     if (!node) return null;
-    try { if (node.tagName === 'A') return node; } catch (e) {}
+    try { if (node.tagName === 'A' || node.tagName === 'AREA') return node; } catch (e) {}
     if (typeof node.closest === 'function') {
-      try { return node.closest('a'); } catch (e) {}
+      try { return node.closest('a, area'); } catch (e) {}
     }
     return null;
   }
@@ -121,6 +167,19 @@
     try { t = el.getAttribute ? (el.getAttribute('target') || '') : (el.target || ''); }
     catch (e) {}
     return String(t);
+  }
+  function baseTarget() {
+    try {
+      var b = document.querySelector('base[target]');
+      return b ? String(b.getAttribute('target') || '') : '';
+    } catch (e) { return ''; }
+  }
+  function effectiveTarget(el) {
+    var t = targetOf(el);
+    if (t) return { target: t, fromBase: false };
+    var bt = baseTarget();
+    if (bt) return { target: bt, fromBase: true };
+    return { target: '', fromBase: false };
   }
   function isPopupTarget(t) {
     if (!t) return false;
@@ -153,20 +212,34 @@
     return !!now && !!lastDown.href && now !== lastDown.href;
   }
 
-  // Decide for a navigation attempt through an anchor.
-  // ctx: { via: 'event'|'prototype'|'dispatch', isTrusted: bool }
   // Returns '' to allow, or a note string when blocked.
   function anchorBlockReason(a, ctx) {
     if (config.allowSite) return '';
-    if (!isPopupTarget(targetOf(a))) return '';
+    var eff = effectiveTarget(a);
+    if (!isPopupTarget(eff.target)) return '';
     var href = hrefOf(a);
     if (isJunkHref(href)) return '';
     if (hrefSwapped(a)) return 'href swapped after mousedown';
     if (coversViewport(a)) return 'full-screen overlay link';
+    if (eff.fromBase) return 'popup forced by <base target>';
     if (config.mode === 'smart') {
       if (ctx.via === 'event' && ctx.isTrusted) return '';
-      if (ctx.via !== 'event' && hasGesture()) return '';
-      return 'no user gesture';
+      if (ctx.via !== 'event' && gestureAllowsOpen()) return '';
+      return gestureSeen && !lastGestureInteractive && hasGesture()
+        ? 'popunder: gesture on a non-interactive element'
+        : 'no user gesture';
+    }
+    return 'strict mode';
+  }
+  function formBlockReason(form, isTrustedEvent) {
+    if (config.allowSite) return '';
+    var eff = effectiveTarget(form);
+    if (!isPopupTarget(eff.target)) return '';
+    if (eff.fromBase) return 'popup forced by <base target>';
+    if (config.mode === 'smart') {
+      if (isTrustedEvent) return '';
+      if (gestureAllowsOpen()) return '';
+      return 'form submitted without an interactive gesture';
     }
     return 'strict mode';
   }
@@ -247,11 +320,15 @@
         var resolved = resolve(raw);
         if (tokenAllows(raw)) return native.apply(win, arguments);
         var blocked = !config.allowSite &&
-          (config.mode !== 'smart' || !hasGesture());
+          (config.mode !== 'smart' || !gestureAllowsOpen());
         if (!blocked) return native.apply(win, arguments);
+        var note = '';
+        if (config.mode === 'smart' && hasGesture() && gestureSeen && !lastGestureInteractive) {
+          note = 'popunder: opened from a click on a non-interactive element';
+        }
         var id = reportBlocked(
           label === 'iframe' ? 'window.open (iframe)' : 'window.open',
-          raw, target || '');
+          raw, target || '', note);
         if (resolved === 'about:blank') return makeFakeWindow(id, target || '');
         return null;
       };
@@ -259,8 +336,6 @@
       try { Object.defineProperty(win, '__opbHookedOpen', { value: wrapped }); }
       catch (e) { win.__opbHookedOpen = wrapped; }
       if (win === window) {
-        // Sites sometimes overwrite window.open later to dodge
-        // blockers; re-assert ours on a cheap 1s check.
         try {
           setInterval(function () {
             try { if (window.open !== wrapped) window.open = wrapped; } catch (e) {}
@@ -272,18 +347,28 @@
   }
   installOpenOn(window, 'top');
 
-  /* ---------------- C+: real _blank clicks (event route) ---------------- */
+  /* ---------------- real clicks / submits ---------------- */
   function onClickLike(e) {
     var a = anchorOf(e.target);
     if (!a) return;
     var reason = anchorBlockReason(a, { via: 'event', isTrusted: e.isTrusted });
-    if (!reason) return;
+    if (!reason) {
+      // Genuine navigation (same-tab or an allowed popup): tell
+      // the redirect shield this URL is user-intended.
+      var eff = effectiveTarget(a);
+      if (!isPopupTarget(eff.target)) {
+        var h = hrefOf(a);
+        if (!isJunkHref(h)) post({ type: 'nav-intent', url: resolve(h) });
+      }
+      return;
+    }
     try { e.preventDefault(); } catch (err) {}
     try { e.stopPropagation(); } catch (err) {}
     if (typeof e.stopImmediatePropagation === 'function') {
       try { e.stopImmediatePropagation(); } catch (err) {}
     }
-    reportBlocked('link', hrefOf(a), targetOf(a), reason);
+    reportBlocked(a.tagName === 'AREA' ? 'area' : 'link', hrefOf(a),
+      effectiveTarget(a).target, reason);
   }
   try {
     document.addEventListener('click', onClickLike, true);
@@ -291,30 +376,32 @@
     document.addEventListener('submit', function (e) {
       var form = e.target;
       if (!form) return;
-      if (!isPopupTarget(targetOf(form))) return;
-      if (config.allowSite) return;
-      if (config.mode === 'smart' && e.isTrusted) return;
+      var reason = formBlockReason(form, e.isTrusted);
+      if (!reason) {
+        var eff = effectiveTarget(form);
+        if (!isPopupTarget(eff.target) && form.action) {
+          post({ type: 'nav-intent', url: resolve(form.action) });
+        }
+        return;
+      }
       try { e.preventDefault(); } catch (err) {}
       try { e.stopPropagation(); } catch (err) {}
-      reportBlocked('form', form.action || '', targetOf(form), 'submit event');
+      reportBlocked('form', form.action || '', effectiveTarget(form).target, reason);
     }, true);
   } catch (e) {}
 
-  /* ---------------- v1.1: prototype intercepts ---------------- */
-  // HTMLElement.prototype.click — fires for detached anchors too,
-  // which no document listener can ever see. Real user clicks do
-  // NOT pass through this JS method, so anything arriving here is
-  // programmatic by definition.
+  /* ---------------- prototype intercepts ---------------- */
   try {
     var HE = window.HTMLElement || (typeof HTMLElement !== 'undefined' ? HTMLElement : null);
     if (HE && HE.prototype && typeof HE.prototype.click === 'function') {
       var nativeElClick = HE.prototype.click;
       HE.prototype.click = function () {
         try {
-          if (this && this.tagName === 'A') {
+          if (this && (this.tagName === 'A' || this.tagName === 'AREA')) {
             var reason = anchorBlockReason(this, { via: 'prototype', isTrusted: false });
             if (reason) {
-              reportBlocked('link', hrefOf(this), targetOf(this),
+              reportBlocked(this.tagName === 'AREA' ? 'area' : 'link',
+                hrefOf(this), effectiveTarget(this).target,
                 'programmatic anchor click — ' + reason);
               return undefined;
             }
@@ -325,24 +412,16 @@
     }
   } catch (e) {}
 
-  // HTMLFormElement.prototype.submit — spec says it fires no
-  // submit event, so v1.0's listener was blind to it.
   try {
     var HF = window.HTMLFormElement || (typeof HTMLFormElement !== 'undefined' ? HTMLFormElement : null);
     if (HF && HF.prototype && typeof HF.prototype.submit === 'function') {
       var nativeFormSubmit = HF.prototype.submit;
       HF.prototype.submit = function () {
         try {
-          if (isPopupTarget(targetOf(this)) && !config.allowSite &&
-              config.mode !== 'smart') {
-            reportBlocked('form', this.action || '', targetOf(this),
-              'form.submit() (no submit event)');
-            return undefined;
-          }
-          if (isPopupTarget(targetOf(this)) && !config.allowSite &&
-              config.mode === 'smart' && !hasGesture()) {
-            reportBlocked('form', this.action || '', targetOf(this),
-              'form.submit() without gesture');
+          var reason = formBlockReason(this, false);
+          if (reason) {
+            reportBlocked('form', this.action || '', effectiveTarget(this).target,
+              'form.submit() (no submit event) — ' + reason);
             return undefined;
           }
         } catch (e) {}
@@ -351,18 +430,17 @@
     }
   } catch (e) {}
 
-  // EventTarget.prototype.dispatchEvent — synthetic anchor clicks.
-  // Again, real user clicks never travel this JS API.
   try {
     var ET = window.EventTarget || (typeof EventTarget !== 'undefined' ? EventTarget : null);
     if (ET && ET.prototype && typeof ET.prototype.dispatchEvent === 'function') {
       var nativeDispatch = ET.prototype.dispatchEvent;
       ET.prototype.dispatchEvent = function (ev) {
         try {
-          if (this && this.tagName === 'A' && ev && ev.type === 'click') {
+          if (this && (this.tagName === 'A' || this.tagName === 'AREA') && ev && ev.type === 'click') {
             var reason = anchorBlockReason(this, { via: 'dispatch', isTrusted: false });
             if (reason) {
-              reportBlocked('link', hrefOf(this), targetOf(this),
+              reportBlocked(this.tagName === 'AREA' ? 'area' : 'link',
+                hrefOf(this), effectiveTarget(this).target,
                 'synthetic dispatched click — ' + reason);
               return false;
             }
@@ -373,17 +451,104 @@
     }
   } catch (e) {}
 
-  /* ---------------- v1.1: iframe clean-open patcher ---------------- */
+  /* ---------------- frames: replication + synchronous defence ---------------- */
+  function rememberFrame(win) {
+    if (!win || win === window) return;
+    for (var i = 0; i < knownFrames.length; i++) if (knownFrames[i] === win) return;
+    knownFrames.push(win);
+    if (knownFrames.length > 40) knownFrames.shift();
+  }
+  function replicateInto(win) {
+    try {
+      if (!win || win === window || win.__opbHooked || win.__opbReplicaTried) return;
+      var doc = win.document;
+      if (!doc || !doc.documentElement || !doc.createElement) return;
+      win.__opbReplicaTried = true;
+      var s = doc.createElement('script');
+      s.textContent = INSTALLER_SRC;
+      (doc.head || doc.documentElement).appendChild(s);
+      if (s.remove) s.remove();
+    } catch (e) {}
+  }
+  function patchFrameWindow(win) {
+    if (!win || win === window) return;
+    rememberFrame(win);
+    installOpenOn(win, 'iframe');
+    replicateInto(win);
+  }
+  function patchFrameEl(el) {
+    if (!el) return;
+    try { if (el.contentWindow) patchFrameWindow(el.contentWindow); } catch (e) {}
+    try {
+      if (typeof el.addEventListener === 'function') {
+        el.addEventListener('load', function () {
+          try { if (el.contentWindow) patchFrameWindow(el.contentWindow); } catch (e) {}
+        });
+      }
+    } catch (e) {}
+  }
+  function patchSubtree(node) {
+    if (!node) return;
+    try {
+      if (node.tagName === 'IFRAME' || node.tagName === 'FRAME') patchFrameEl(node);
+      if (typeof node.querySelectorAll === 'function') {
+        var inner = node.querySelectorAll('iframe, frame');
+        for (var i = 0; i < inner.length; i++) patchFrameEl(inner[i]);
+      }
+    } catch (e) {}
+  }
   function scanFrames() {
     var frames;
     try { frames = document.querySelectorAll('iframe, frame'); } catch (e) { return; }
     if (!frames) return;
-    for (var i = 0; i < frames.length; i++) {
-      var cw = null;
-      try { cw = frames[i].contentWindow; } catch (e) {}
-      if (cw && cw !== window) installOpenOn(cw, 'iframe');
-    }
+    for (var i = 0; i < frames.length; i++) patchFrameEl(frames[i]);
   }
+
+  // Synchronous: wrap the frame's open at creation, before any
+  // site script can grab the pristine function in the same task.
+  try {
+    if (typeof document.createElement === 'function') {
+      var nativeCreateElement = document.createElement;
+      document.createElement = function (tag) {
+        var el = nativeCreateElement.apply(document, arguments);
+        try {
+          var t = String(tag || '').toLowerCase();
+          if (t === 'iframe' || t === 'frame') patchFrameEl(el);
+        } catch (e) {}
+        return el;
+      };
+    }
+  } catch (e) {}
+
+  // Synchronous: same defence at insertion time (covers frames
+  // built by parsers/frameworks that bypass createElement hooks).
+  try {
+    var NP = window.Node || (typeof Node !== 'undefined' ? Node : null);
+    if (NP && NP.prototype) {
+      ['appendChild', 'insertBefore'].forEach(function (name) {
+        var native = NP.prototype[name];
+        if (typeof native !== 'function') return;
+        NP.prototype[name] = function () {
+          var result = native.apply(this, arguments);
+          try { patchSubtree(arguments[0]); } catch (e) {}
+          return result;
+        };
+      });
+    }
+    var EP = window.Element || (typeof Element !== 'undefined' ? Element : null);
+    if (EP && EP.prototype) {
+      ['append', 'prepend'].forEach(function (name) {
+        var native = EP.prototype[name];
+        if (typeof native !== 'function') return;
+        EP.prototype[name] = function () {
+          var result = native.apply(this, arguments);
+          try { for (var i = 0; i < arguments.length; i++) patchSubtree(arguments[i]); } catch (e) {}
+          return result;
+        };
+      });
+    }
+  } catch (e) {}
+
   try {
     if (typeof MutationObserver === 'function' && document.documentElement) {
       var mo = new MutationObserver(function () { scanFrames(); });
@@ -394,13 +559,30 @@
   scanFrames();
 
   /* ---------------- config / open requests ---------------- */
+  function sendConfigTo(win) {
+    try {
+      win.postMessage({
+        __opb: true, from: 'content', type: 'config',
+        mode: config.mode, allowSite: config.allowSite,
+      }, '*');
+    } catch (e) {}
+  }
   window.addEventListener('message', function (e) {
-    if (e.source !== window) return;
     var d = e.data;
-    if (!d || d.__opb !== true || d.from !== 'content') return;
+    if (!d || d.__opb !== true) return;
+    // A replicated child frame asking for config: only the top
+    // hook answers, relaying the config it holds.
+    if (d.from === 'frame-realm' && d.type === 'need-config') {
+      try { if (window.top === window && e.source) sendConfigTo(e.source); } catch (err) {}
+      return;
+    }
+    if (d.from !== 'content') return;
+    if (e.source !== window && !(window.top && e.source === window.top)) return;
     if (d.type === 'config') {
       if (d.mode === 'smart' || d.mode === 'strict') config.mode = d.mode;
       config.allowSite = !!d.allowSite;
+      // Keep replicated frames in step.
+      for (var i = 0; i < knownFrames.length; i++) sendConfigTo(knownFrames[i]);
     } else if (d.type === 'open-now') {
       allowNext = { url: resolve(d.url), expires: Date.now() + 5000 };
       try { window.open(d.url, '_blank'); } catch (err) {}
@@ -409,4 +591,5 @@
 
   post({ type: 'need-config' });
   post({ type: 'hook-ready' });
-})();
+}
+(opbInstaller)();

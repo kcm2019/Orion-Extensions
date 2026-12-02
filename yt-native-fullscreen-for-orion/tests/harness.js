@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.4');
+    assert.strictEqual(mf.version, '2.20.5');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.4'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.5'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2249,9 +2249,10 @@ const okFetch = (env) => (u) => {
     console.log('PASS 74 YouTube miniplayer shell hidden while floating');
   }
 
-  // 75. v2.20.2: a viewport resize (rotation / split view)
-  // re-clamps the window into the new viewport — it must
-  // never be stranded off-screen.
+  // 75. v2.20.2 + v2.20.5: a viewport resize (rotation / split
+  // view) re-seats the window into its last corner in the new
+  // viewport — never stranded off-screen, never left floating
+  // mid-screen.
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
@@ -2266,10 +2267,11 @@ const okFetch = (env) => (u) => {
     env.sandbox.document.documentElement.clientWidth = 500;
     env.sandbox.document.documentElement.clientHeight = 800;
     (env.listeners['win:resize'] || []).forEach((fn) => fn({}));
-    assert.ok(st.x + st.w <= 500 - 8, 'window pulled back inside the 500px viewport: x=' + st.x);
-    assert.ok(st.x >= 8, 'window not pushed off the left edge');
+    assert.strictEqual(st.x, 500 - 380 - 12, 're-seated in the br corner of the 500px viewport');
+    assert.strictEqual(st.y, 800 - 380 * 9 / 16 - 12, 're-seated vertically in the corner too');
+    assert.strictEqual(st.corner, 'br', 'corner unchanged by viewport resize');
     F.exit(false);
-    console.log('PASS 75 viewport resize re-clamps the window on-screen');
+    console.log('PASS 75 viewport resize re-seats the window in its corner');
   }
 
   // 76. v2.20.3 float CSS: the video is forced to fill the

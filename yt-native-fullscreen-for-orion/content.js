@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.4';
+  var VERSION = '2.20.5';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -1539,12 +1539,15 @@
       } catch (e) {}
     }, 300);
     // v2.20.2: a page/window resize (rotation, split view)
-    // must never strand the window off-screen — re-clamp it
-    // into the new viewport.
+    // must never strand the window off-screen. v2.20.5 (Kurt):
+    // re-clamping left it floating mid-screen — it must go
+    // back into its last corner in the new viewport.
     function onViewportResize() {
       if (!FLOAT.active) return;
-      floatClampGeom();
-      floatApply(false);
+      var vp = floatViewport();
+      var maxW = Math.max(240, Math.floor(vp.w * 0.92));
+      if (FLOAT.w > maxW) FLOAT.w = maxW;
+      floatSeatToCorner(false);
       floatGeomSave();
     }
     try { window.addEventListener('resize', onViewportResize); } catch (e) {}

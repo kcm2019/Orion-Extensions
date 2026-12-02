@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.5';
+  var VERSION = '2.20.6';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -1020,6 +1020,7 @@
     corner: 'br',       // v2.20.4: the corner the window is snapped to
     touchIds: {},       // v2.20.4: touches registered by the touch path
     shadowTouches: {},  // v2.20.4: touches already covered by pointer events
+    lastTeardownAt: 0,  // v2.20.6: auto-PiP stays quiet right after a float ends
   };
   var FLOAT_SIZES = [280, 420, 640];
 
@@ -1434,6 +1435,7 @@
   }
   function floatTeardown() {
     FLOAT.active = false;
+    FLOAT.lastTeardownAt = Date.now();
     FLOAT.miniEngaged = false;
     floatSetDockHidden(false);
     FLOAT.drag = null; FLOAT.pinch = null; FLOAT.resize = null;
@@ -1502,6 +1504,17 @@
     if (!player || !FLOAT.wrap) return;
     floatSeatPlayer(player);
     FLOAT.active = true;
+    // If native PiP grabbed the video on the way in (the race
+    // v2.20.6 closes), pull it back — the video lives in our
+    // window now.
+    try {
+      var fv = syncVideo();
+      if (fv && fv.webkitPresentationMode === 'picture-in-picture' &&
+        typeof fv.webkitSetPresentationMode === 'function') {
+        fv.webkitSetPresentationMode('inline');
+        log('float: pulled video out of native PiP');
+      }
+    } catch (e) {}
     // Our chrome-hiding class must be on the player inside the
     // window (a proxied miniplayer click takes it off first).
     try { if (player.classList) player.classList.add('ytnf-on'); } catch (e) {}
@@ -1747,6 +1760,19 @@
   function maybeAutoPipScroll() {
     var v = syncVideo();
     if (!v || !PREFS.autoPipScroll) return;
+    // v2.20.6 (Kurt): never while our floating window is up —
+    // custody moves and the hidden dock make the visibility
+    // observer report the player as off-screen, which fired
+    // native PiP at random. Same for a couple of seconds
+    // after the float ends (the player is landing back in
+    // YouTube's dock), and whenever the player sits inside
+    // YouTube's miniplayer dock at all.
+    if (FLOAT.active) return;
+    if (FLOAT.lastTeardownAt && Date.now() - FLOAT.lastTeardownAt < 2000) return;
+    try {
+      var pl = findPlayer() || AUI.player;
+      if (pl && typeof pl.closest === 'function' && pl.closest('ytd-miniplayer')) return;
+    } catch (e) {}
     try { if (document.hidden) return; } catch (e) {}
     if (v.paused || v.ended) return;
     if (v.webkitDisplayingFullscreen) return;

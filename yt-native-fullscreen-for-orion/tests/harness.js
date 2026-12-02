@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.5');
+    assert.strictEqual(mf.version, '2.20.6');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.5'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.6'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2358,5 +2358,33 @@ const okFetch = (env) => (u) => {
     console.log('PASS 79 upper-left grip resizes, corner-anchored');
   }
 
-  console.log('ALL 76 TESTS PASS');
+  // 80. v2.20.6: auto-PiP on scroll never fires while the
+  // floating window is up, nor in the settle window right
+  // after it closes; and if native PiP already grabbed the
+  // video, seating the float pulls it back inline.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    const AUI = env.sandbox.window.__ytnfAUI;
+    video.webkitPresentationMode = 'picture-in-picture'; // PiP won the race in
+    F.enter();
+    assert.strictEqual(video.webkitPresentationMode, 'inline',
+      'seating the float pulls the video out of native PiP');
+    video.pipCalls.length = 0;
+    AUI.onPlayerVisibility(0.9); // arm
+    AUI.onPlayerVisibility(0.2); // player "off-screen" mid-custody
+    assert.strictEqual(video.pipCalls.length, 0, 'no auto-PiP while floating');
+    F.exit(false);
+    AUI.onPlayerVisibility(0.9); // re-arm after close
+    AUI.onPlayerVisibility(0.2);
+    assert.strictEqual(video.pipCalls.length, 0, 'no auto-PiP in the post-float settle window');
+    console.log('PASS 80 auto-PiP suppressed around the floating window');
+  }
+
+  console.log('ALL 77 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.19.0';
+  var VERSION = '2.20.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -129,6 +129,7 @@
     autoResume: true, // v2.19 (Kurt): remember each video's position and resume on load
     resumeMonths: 3, // v2.19 (Kurt): how long resume history is kept (months)
     autoPlayOnLoad: true, // v2.19 (Kurt): videos start playing as soon as they load
+    floatGeom: null, // v2.20 (Kurt): floating-player geometry {x, y, w} (pick D)
   };
   var SB_CAT_LABELS = {
     sponsor: 'Sponsor', selfpromo: 'Self-promotion', interaction: 'Interaction reminder',
@@ -253,6 +254,14 @@
         if (typeof p.autoResume === 'boolean') PREFS.autoResume = p.autoResume;
         if ([1, 3, 6, 12].indexOf(p.resumeMonths) !== -1) PREFS.resumeMonths = p.resumeMonths;
         if (typeof p.autoPlayOnLoad === 'boolean') PREFS.autoPlayOnLoad = p.autoPlayOnLoad;
+        if (p.floatGeom && typeof p.floatGeom === 'object' &&
+          typeof p.floatGeom.w === 'number' && p.floatGeom.w >= 200 && p.floatGeom.w <= 1600) {
+          PREFS.floatGeom = {
+            x: typeof p.floatGeom.x === 'number' ? p.floatGeom.x : null,
+            y: typeof p.floatGeom.y === 'number' ? p.floatGeom.y : null,
+            w: p.floatGeom.w,
+          };
+        }
       }
       prefsLoaded = true;
       armSleepTimer();
@@ -320,6 +329,9 @@
   }, true);
 
   document.addEventListener('dblclick', function (e) {
+    // v2.20: while floating, double-tap belongs to the window
+    // (size cycling, pick C) — never native fullscreen.
+    if (FLOAT.active) return;
     var t = e.target;
     if (!t || typeof t.closest !== 'function') return;
     if (!t.closest('#movie_player, .html5-video-player, ytd-player')) return;
@@ -978,26 +990,408 @@
     }, 400);
   }
 
-  function pressKeyI() {
-    // YouTube's miniplayer hotkey is the "i" key. Used only when
-    // the miniplayer button itself isn't in the DOM (YouTube drops
-    // it in some states — the case that hid the menu row earlier).
+  /* ================= v2.20: floating player =================
+   * YouTube's miniplayer is replaced by our own iOS-PiP-style
+   * window: the live #movie_player element moves into a fixed
+   * Liquid Glass frame on the page. Drag it anywhere (A: it
+   * snaps to corners on release), resize with the corner grip
+   * or a two-finger pinch (B), double-tap cycles preset sizes
+   * (C), position + size persist across sessions (D), and a
+   * swipe down on the watch-page player floats it (F, wired in
+   * buildAppleUI). Expand returns the player to its slot; the
+   * ✕ button is YouTube's miniplayer default — stop playback
+   * and close. Queue / Up Next advance inside the window:
+   * setupWatch re-seats each new video's player (floatAfterSetup).
+   * Kurt, Dec 2, 2026: Core + A B C D F. */
+  var FLOAT = {
+    active: false, wrap: null, ph: null, player: null,
+    videoId: null, x: 0, y: 0, w: 380,
+    pointers: {}, drag: null, pinch: null, resize: null,
+    lastTapAt: 0, lastTapX: 0, lastTapY: 0, docWired: false,
+  };
+  var FLOAT_SIZES = [280, 420, 640];
+
+  function floatViewport() {
+    var w = 1024, h = 768;
+    try { if (window.innerWidth) w = window.innerWidth; } catch (e) {}
+    try { if (window.innerHeight) h = window.innerHeight; } catch (e) {}
     try {
-      var opts = { key: 'i', code: 'KeyI', keyCode: 73, which: 73, bubbles: true, cancelable: true };
-      var target = document.body || document;
-      ['keydown', 'keypress', 'keyup'].forEach(function (t) {
-        target.dispatchEvent(new KeyboardEvent(t, opts));
-      });
-      return true;
-    } catch (e) { return false; }
+      var de = document.documentElement;
+      if (de && de.clientWidth) w = de.clientWidth;
+      if (de && de.clientHeight) h = de.clientHeight;
+    } catch (e) {}
+    return { w: w, h: h };
+  }
+  function floatH() { return FLOAT.w * 9 / 16; }
+  function floatClampGeom() {
+    var vp = floatViewport();
+    var maxW = Math.max(240, Math.floor(vp.w * 0.92));
+    FLOAT.w = Math.min(Math.max(240, FLOAT.w), maxW);
+    FLOAT.x = Math.min(Math.max(8, FLOAT.x), Math.max(8, vp.w - FLOAT.w - 8));
+    FLOAT.y = Math.min(Math.max(8, FLOAT.y), Math.max(8, vp.h - floatH() - 8));
+  }
+  function floatApply(animate) {
+    if (!FLOAT.wrap) return;
+    var st = FLOAT.wrap.style;
+    st.transition = animate
+      ? 'left .28s cubic-bezier(.25,.9,.3,1.12), top .28s cubic-bezier(.25,.9,.3,1.12), width .28s ease, height .28s ease'
+      : '';
+    st.left = FLOAT.x + 'px';
+    st.top = FLOAT.y + 'px';
+    st.width = FLOAT.w + 'px';
+    st.height = floatH() + 'px';
+  }
+  function floatGeomSave() {
+    PREFS.floatGeom = {
+      x: Math.round(FLOAT.x), y: Math.round(FLOAT.y), w: Math.round(FLOAT.w),
+    };
+    savePrefs();
+  }
+  function floatSnap() {
+    // A: settle into the nearest corner, iOS-PiP style.
+    var vp = floatViewport();
+    var m = 12, w = FLOAT.w, h = floatH();
+    var corners = [
+      [m, m], [vp.w - w - m, m],
+      [m, vp.h - h - m], [vp.w - w - m, vp.h - h - m],
+    ];
+    var best = corners[0], bd = Infinity;
+    corners.forEach(function (c) {
+      var d = Math.pow(c[0] - FLOAT.x, 2) + Math.pow(c[1] - FLOAT.y, 2);
+      if (d < bd) { bd = d; best = c; }
+    });
+    FLOAT.x = best[0]; FLOAT.y = best[1];
+    floatApply(true);
+    floatGeomSave();
+  }
+  function floatCycleSize() {
+    // C: next preset up, wrapping to the smallest.
+    var vp = floatViewport();
+    var maxW = Math.max(240, Math.floor(vp.w * 0.92));
+    var cx = FLOAT.x + FLOAT.w / 2, cy = FLOAT.y + floatH() / 2;
+    var next = FLOAT_SIZES[0];
+    for (var i = 0; i < FLOAT_SIZES.length; i++) {
+      if (FLOAT_SIZES[i] > FLOAT.w + 4) { next = FLOAT_SIZES[i]; break; }
+    }
+    FLOAT.w = Math.min(next, maxW);
+    FLOAT.x = cx - FLOAT.w / 2;
+    FLOAT.y = cy - floatH() / 2;
+    floatClampGeom();
+    floatApply(true);
+    floatGeomSave();
   }
 
-  function activateMiniplayer() {
-    if (clickYtDetect('.ytp-miniplayer-button')) {
-      beginProxySession();
-      return clickYtButton(['.ytp-miniplayer-button']);
+  function floatBtn(which, svg) {
+    var b = document.createElement('button');
+    b.setAttribute('type', 'button');
+    b.dataset.floatBtn = which;
+    b.setAttribute('aria-label', which === 'expand' ? 'Expand player' : 'Close player');
+    b.style.cssText =
+      'width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.25);' +
+      'background:rgba(30,30,36,.55);color:#fff;display:flex;align-items:center;justify-content:center;' +
+      'cursor:pointer;padding:0;-webkit-backdrop-filter:blur(14px) saturate(170%);backdrop-filter:blur(14px) saturate(170%);';
+    b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
+    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (which === 'expand') expandFloat();
+      else closeFloat();
+    });
+    return b;
+  }
+
+  function floatBuildWrap() {
+    var wrap = document.createElement('div');
+    wrap.id = 'ytnf-float';
+    wrap.style.cssText =
+      'position:fixed;left:0;top:0;z-index:999999;border-radius:18px;overflow:hidden;' +
+      'border:1px solid rgba(255,255,255,.28);background:rgba(16,16,20,.5);' +
+      'box-shadow:0 24px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.22);' +
+      '-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);' +
+      'touch-action:none;' + FONT;
+    var bar = document.createElement('div');
+    bar.style.cssText =
+      'position:absolute;top:10px;right:10px;z-index:6;display:flex;gap:8px;';
+    bar.appendChild(floatBtn('expand',
+      '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>'));
+    bar.appendChild(floatBtn('close',
+      '<path d="M6 6l12 12M18 6L6 18"/>'));
+    wrap.appendChild(bar);
+    var grip = document.createElement('div');
+    grip.dataset.floatGrip = '1';
+    grip.setAttribute('aria-label', 'Resize player');
+    grip.style.cssText =
+      'position:absolute;right:0;bottom:0;width:48px;height:48px;z-index:6;cursor:nwse-resize;' +
+      'display:flex;align-items:flex-end;justify-content:flex-end;padding:7px;color:rgba(255,255,255,.85);';
+    grip.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 20L20 4M10 20l10-10"/></svg>';
+    grip.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      FLOAT.resize = {
+        id: e.pointerId, sx: e.clientX, sy: e.clientY, w0: FLOAT.w,
+      };
+    });
+    wrap.appendChild(grip);
+    wrap.addEventListener('pointerdown', floatPointerDown);
+    wrap.addEventListener('click', function () {}, false);
+    return wrap;
+  }
+
+  function floatPointerDown(e) {
+    if (!FLOAT.active || !e) return;
+    var t = e.target;
+    if (t && t.closest && (t.closest('[data-float-btn]') || t.closest('[data-float-grip]'))) return;
+    var id = e.pointerId != null ? e.pointerId : 'mouse';
+    FLOAT.pointers[id] = { x: e.clientX, y: e.clientY };
+    var ids = Object.keys(FLOAT.pointers);
+    if (ids.length === 2) {
+      // B: second finger down — pinch takes over from the drag.
+      var a = FLOAT.pointers[ids[0]], b = FLOAT.pointers[ids[1]];
+      FLOAT.drag = null;
+      FLOAT.pinch = {
+        d0: Math.max(20, Math.hypot(b.x - a.x, b.y - a.y)),
+        w0: FLOAT.w,
+        cx: FLOAT.x + FLOAT.w / 2, cy: FLOAT.y + floatH() / 2,
+      };
+    } else if (ids.length === 1 && !FLOAT.resize) {
+      FLOAT.drag = {
+        id: id, sx: e.clientX, sy: e.clientY,
+        x0: FLOAT.x, y0: FLOAT.y, moved: false, at: Date.now(),
+      };
     }
-    return pressKeyI();
+  }
+
+  function floatWireDoc() {
+    if (FLOAT.docWired) return;
+    FLOAT.docWired = true;
+    document.addEventListener('pointermove', function (e) {
+      if (!FLOAT.active || !e) return;
+      var id = e.pointerId != null ? e.pointerId : 'mouse';
+      if (FLOAT.resize && FLOAT.resize.id === id) {
+        var dx = e.clientX - FLOAT.resize.sx;
+        var dy = e.clientY - FLOAT.resize.sy;
+        var dw = Math.abs(dx) >= Math.abs(dy) ? dx : dy * 16 / 9;
+        FLOAT.w = FLOAT.resize.w0 + dw;
+        floatClampGeom();
+        floatApply(false);
+        return;
+      }
+      if (!(id in FLOAT.pointers)) return;
+      FLOAT.pointers[id] = { x: e.clientX, y: e.clientY };
+      if (FLOAT.pinch) {
+        var ids = Object.keys(FLOAT.pointers);
+        if (ids.length >= 2) {
+          var a = FLOAT.pointers[ids[0]], b = FLOAT.pointers[ids[1]];
+          var d = Math.max(20, Math.hypot(b.x - a.x, b.y - a.y));
+          FLOAT.w = FLOAT.pinch.w0 * d / FLOAT.pinch.d0;
+          floatClampGeom();
+          FLOAT.x = FLOAT.pinch.cx - FLOAT.w / 2;
+          FLOAT.y = FLOAT.pinch.cy - floatH() / 2;
+          floatClampGeom();
+          floatApply(false);
+        }
+        return;
+      }
+      if (FLOAT.drag && FLOAT.drag.id === id) {
+        var mx = e.clientX - FLOAT.drag.sx;
+        var my = e.clientY - FLOAT.drag.sy;
+        if (!FLOAT.drag.moved && Math.hypot(mx, my) > 8) FLOAT.drag.moved = true;
+        if (FLOAT.drag.moved) {
+          FLOAT.x = FLOAT.drag.x0 + mx;
+          FLOAT.y = FLOAT.drag.y0 + my;
+          floatClampGeom();
+          floatApply(false);
+        }
+      }
+    });
+    function up(e) {
+      if (!FLOAT.active || !e) return;
+      var id = e.pointerId != null ? e.pointerId : 'mouse';
+      if (FLOAT.resize && FLOAT.resize.id === id) {
+        FLOAT.resize = null;
+        floatGeomSave();
+        return;
+      }
+      var wasDrag = FLOAT.drag && FLOAT.drag.id === id ? FLOAT.drag : null;
+      delete FLOAT.pointers[id];
+      if (FLOAT.pinch && Object.keys(FLOAT.pointers).length < 2) {
+        FLOAT.pinch = null;
+        AUI.swallowNextClick = true;
+        floatGeomSave();
+      }
+      if (wasDrag) {
+        FLOAT.drag = null;
+        if (wasDrag.moved) {
+          AUI.swallowNextClick = true; // the release click isn't a tap
+          floatSnap();
+        } else if (Date.now() - wasDrag.at < 350) {
+          // Tap on the window: a second quick tap cycles size (C).
+          var now = Date.now();
+          if (now - FLOAT.lastTapAt < 350 &&
+            Math.hypot(e.clientX - FLOAT.lastTapX, e.clientY - FLOAT.lastTapY) < 44) {
+            FLOAT.lastTapAt = 0;
+            AUI.swallowNextClick = true;
+            floatCycleSize();
+          } else {
+            FLOAT.lastTapAt = now;
+            FLOAT.lastTapX = e.clientX; FLOAT.lastTapY = e.clientY;
+          }
+        }
+      }
+    }
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+
+  function floatFillPlayer(player) {
+    var st = player.style;
+    st.position = 'absolute'; st.left = '0'; st.top = '0';
+    st.width = '100%'; st.height = '100%'; st.margin = '0';
+  }
+  function floatSeatPlayer(player) {
+    // Park a placeholder in the player's current slot and move
+    // the element into the window.
+    var parent = player.parentNode || player._parent;
+    var ph = document.createElement('span');
+    ph.style.display = 'none';
+    if (parent && parent.insertBefore) {
+      try { parent.insertBefore(ph, player); } catch (e) {}
+    }
+    player.__ytnfSavedStyle = player.style.cssText || '';
+    FLOAT.wrap.appendChild(player);
+    floatFillPlayer(player);
+    FLOAT.ph = ph;
+    FLOAT.player = player;
+  }
+  function floatUnseatPlayer(player, drop) {
+    if (!player) return;
+    player.style.cssText = player.__ytnfSavedStyle || '';
+    var ph = FLOAT.ph;
+    var restored = false;
+    if (ph && (ph.parentNode || ph._parent)) {
+      try {
+        (ph.parentNode || ph._parent).insertBefore(player, ph);
+        restored = true;
+      } catch (e) {}
+    }
+    if (!restored && drop) { try { player.remove(); } catch (e) {} }
+    if (ph) { try { ph.remove(); } catch (e) {} }
+    FLOAT.ph = null;
+  }
+  function floatTeardown() {
+    FLOAT.active = false;
+    FLOAT.drag = null; FLOAT.pinch = null; FLOAT.resize = null;
+    FLOAT.pointers = {};
+    if (FLOAT.wrap) { try { FLOAT.wrap.remove(); } catch (e) {} }
+    FLOAT.wrap = null; FLOAT.player = null; FLOAT.videoId = null;
+  }
+
+  function enterFloat() {
+    if (FLOAT.active) return;
+    if (!isWatchPage()) return;
+    var player = findPlayer();
+    var v = syncVideo();
+    if (!player || !v) { showToast('No video to float'); return; }
+    var vp = floatViewport();
+    var g = PREFS.floatGeom; // D: last position + size
+    FLOAT.w = (g && g.w) || 380;
+    FLOAT.x = (g && typeof g.x === 'number') ? g.x : vp.w - FLOAT.w - 16;
+    FLOAT.y = (g && typeof g.y === 'number') ? g.y : vp.h - floatH() - 16;
+    floatClampGeom();
+    FLOAT.wrap = floatBuildWrap();
+    document.body.appendChild(FLOAT.wrap);
+    floatWireDoc();
+    FLOAT.videoId = CAP.videoId || currentVideoId();
+    floatSeatPlayer(player);
+    FLOAT.active = true;
+    floatApply(false);
+    refreshLayout();
+    log('floating player on:', FLOAT.videoId, FLOAT.w + 'px');
+  }
+
+  function exitFloat(stopPlayback) {
+    if (!FLOAT.active) return;
+    var v = CAP.video;
+    if (stopPlayback && v) { try { v.pause(); } catch (e) {} }
+    var player = FLOAT.player;
+    // YouTube-default ✕ and Expand both give the element back to
+    // its slot when the slot still exists; when the page that
+    // owned it is gone the element is dropped with the window.
+    floatUnseatPlayer(player, true);
+    floatTeardown();
+    refreshLayout();
+    log('floating player off');
+  }
+  function expandFloat() {
+    if (!FLOAT.active) return;
+    var vid = FLOAT.videoId;
+    var phLive = FLOAT.ph && (FLOAT.ph.parentNode || FLOAT.ph._parent);
+    var onWatch = isWatchPage() && currentVideoId() === vid;
+    if (phLive || onWatch) { exitFloat(false); return; }
+    // The watch page is gone (browsed away): end the float and
+    // open the video's page.
+    exitFloat(false);
+    if (vid) {
+      try { location.href = 'https://www.youtube.com/watch?v=' + vid; } catch (e) {}
+    }
+  }
+  function closeFloat() {
+    // YouTube's miniplayer ✕: stop playback and close.
+    exitFloat(true);
+  }
+  function toggleFloat() {
+    if (FLOAT.active) expandFloat();
+    else enterFloat();
+  }
+
+  function floatAfterSetup(vid) {
+    // Called by setupWatch after each successful watch-page
+    // setup while floating.
+    if (!FLOAT.active) return;
+    var player = findPlayer();
+    if (!player) return;
+    if (player === FLOAT.player) {
+      var parent = player.parentNode || player._parent;
+      if (parent === FLOAT.wrap) { FLOAT.videoId = vid; return; }
+      // YouTube pulled its element back into the page itself —
+      // the float is over; hand the element back cleanly.
+      player.style.cssText = player.__ytnfSavedStyle || '';
+      if (FLOAT.ph) { try { FLOAT.ph.remove(); } catch (e) {} FLOAT.ph = null; }
+      floatTeardown();
+      refreshLayout();
+      log('floating player reclaimed by the page');
+      return;
+    }
+    if (vid === FLOAT.videoId) {
+      // Back on the same video, but the page built a FRESH
+      // player: end the float in its favour (auto-resume hands
+      // the position over) rather than run two players.
+      var ov = CAP.video;
+      if (ov) { try { ov.pause(); } catch (e) {} }
+      floatUnseatPlayer(FLOAT.player, true);
+      floatTeardown();
+      refreshLayout();
+      log('floating player ended — fresh page player for', vid);
+      return;
+    }
+    // Queue / Up Next advanced (or another video was opened):
+    // stop the old element and seat the new page's player.
+    var oldVideo = CAP.video;
+    if (oldVideo) { try { oldVideo.pause(); } catch (e) {} }
+    floatUnseatPlayer(FLOAT.player, true);
+    FLOAT.videoId = vid;
+    floatSeatPlayer(player);
+    refreshLayout();
+    log('floating player re-seated for', vid);
+  }
+
+  function floatWatchdog() {
+    if (!FLOAT.active || !FLOAT.player) return;
+    // YouTube sometimes re-sizes its element from the page
+    // layout; the window owns the player's size while floating.
+    if (FLOAT.player.style && FLOAT.player.style.width !== '100%') {
+      floatFillPlayer(FLOAT.player);
+    }
   }
 
   function togglePiP() {
@@ -1543,6 +1937,13 @@
   }
   try { window.__ytnfResume = function () { return RESUME.map; }; } catch (e) {}
   try { window.__ytnfLoadBehaviors = applyLoadBehaviors; } catch (e) {}
+  try {
+    window.__ytnfFloat = {
+      enter: enterFloat, exit: exitFloat, expand: expandFloat,
+      close: closeFloat, toggle: toggleFloat,
+      state: function () { return FLOAT; },
+    };
+  } catch (e) {}
 
   function wireEnded(v) {
     try {
@@ -2137,7 +2538,8 @@
       }));
       // YouTube's own lower-right controls, proxied.
       var actions = [];
-      if (clickYtDetect('.ytp-miniplayer-button')) actions.push(['Miniplayer', 'miniplayer', ['.ytp-miniplayer-button']]);
+      // (No Miniplayer row: v2.20 replaces YouTube's miniplayer
+      // with our floating player — the bar's Float button.)
       if (clickYtDetect('.ytp-size-button')) actions.push(['Theater Mode', 'theater', ['.ytp-size-button']]);
       if (clickYtDetect('.ytp-remote-button')) actions.push(['Play on TV', 'tv', ['.ytp-remote-button']]);
       var sb = findSponsorBlockButton();
@@ -2835,11 +3237,11 @@
         '<rect x="2.5" y="4.5" width="19" height="15" rx="3.5"/>' +
         '<rect x="12.5" y="12" width="6.5" height="5" rx="1.2" fill="#fff" stroke="none"/></svg>';
       miniBtn.dataset.act = 'mini';
-      miniBtn.title = 'Miniplayer (i)';
+      miniBtn.title = 'Floating Player';
       miniBtn.addEventListener('click', function (e) {
         try { e.stopPropagation(); } catch (err) {}
         hideUI();
-        activateMiniplayer();
+        toggleFloat();
       });
       var pipBtn = circleBtn(44, 0, '');
       pipBtn.innerHTML =
@@ -3001,7 +3403,7 @@
           return;
         }
         if (act === 'fs') { activateNativeFullscreen(); return; }
-        if (act === 'mini') { hideUI(); activateMiniplayer(); return; }
+        if (act === 'mini') { hideUI(); toggleFloat(); return; }
         if (act === 'pip') { togglePiP(); showUI(); return; }
         if (act === 'airplay') {
           v = syncVideo(); if (!v) return;
@@ -3090,6 +3492,27 @@
           toggleUI();
         });
         player.addEventListener('mousemove', function () { if (!AUI.visible) showUI(); });
+        // F (v2.20): swipe down on the video floats the player —
+        // the YouTube-app gesture. Best effort on touch: if the
+        // browser claims the gesture for page scroll we get a
+        // pointercancel and the swipe is dropped.
+        var swipe = null;
+        player.addEventListener('pointerdown', function (e) {
+          if (FLOAT.active || !isWatchPage() || !e) { swipe = null; return; }
+          if (!isVideoTapTarget(e.target)) { swipe = null; return; }
+          swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, armed: false };
+        });
+        player.addEventListener('pointermove', function (e) {
+          if (!swipe || e.pointerId !== swipe.id) return;
+          var dy = e.clientY - swipe.y;
+          var dx = e.clientX - swipe.x;
+          if (dy > 80 && dy > Math.abs(dx) * 1.6) swipe.armed = true;
+        });
+        player.addEventListener('pointerup', function (e) {
+          if (swipe && e.pointerId === swipe.id && swipe.armed) enterFloat();
+          swipe = null;
+        });
+        player.addEventListener('pointercancel', function () { swipe = null; });
       }
       var vid = CAP.video;
       if (vid) wireTransport(vid);
@@ -3120,7 +3543,7 @@
       wireScrollPip(player);
       if (!layoutPollStarted && typeof setInterval === 'function') {
         layoutPollStarted = true;
-        setInterval(function () { refreshLayout(); syncVideo(); refreshAdState(); }, 1000);
+        setInterval(function () { refreshLayout(); syncVideo(); refreshAdState(); floatWatchdog(); }, 1000);
       }
       refreshLayout();
       applyLayoutMode();
@@ -3732,6 +4155,7 @@
           buildAppleUI(player);
           watchVideoReplacement(player);
           setupForId = vid;
+          floatAfterSetup(vid);
           waitForResponse(gen, player);
           return;
         }

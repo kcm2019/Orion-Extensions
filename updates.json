@@ -173,6 +173,10 @@
         {
           "version": "2.19.0",
           "update_link": "https://muse.ai/files/665768643292256/1696948485143830/00qhqo4drv9zjhw7pljzvzm2/yt-native-fullscreen-orion-2.19.0.xpi"
+        },
+        {
+          "version": "2.20.0",
+          "update_link": "https://muse.ai/files/665768643292256/2668764960227365/7m7cxoenm6i3nczleq0teycy/yt-native-fullscreen-orion-2.20.0.xpi"
         }
       ]
     }

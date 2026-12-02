@@ -30,6 +30,16 @@ function makeEl(tag) {
       this.children.push(x);
       return x;
     },
+    insertBefore(x, ref) {
+      if (x && x._parent && x._parent.children) {
+        const i = x._parent.children.indexOf(x);
+        if (i >= 0) x._parent.children.splice(i, 1);
+      }
+      if (x) x._parent = this;
+      const i = ref ? this.children.indexOf(ref) : -1;
+      if (i >= 0) this.children.splice(i, 0, x); else this.children.push(x);
+      return x;
+    },
     addEventListener(t, fn) { (this._ls[t] ||= []).push(fn); },
     removeEventListener() {},
     setAttribute(k, v) { this.attrs[k] = v; },
@@ -130,11 +140,32 @@ function makeEnv({ hostname = 'www.youtube.com', video = null, playerResponse = 
     getBoundingClientRect() { return { left: 0, top: 0, width: this._w, height: 576, right: this._w, bottom: 576 }; },
     _ls: {},
     _classes: new Set(),
+    style: {},
+    _parent: null,
     addEventListener(t, fn) { (this._ls[t] ||= []).push(fn); },
     removeEventListener() {},
     setAttribute() {},
     classList: null,
-    appendChild(el) { this.children.push(el); return el; },
+    appendChild(el) {
+      if (el && el._parent && el._parent.children) {
+        const i = el._parent.children.indexOf(el);
+        if (i >= 0) el._parent.children.splice(i, 1);
+      }
+      if (el) el._parent = this;
+      this.children.push(el);
+      return el;
+    },
+    insertBefore(el, ref) {
+      if (el && el._parent && el._parent.children) {
+        const i = el._parent.children.indexOf(el);
+        if (i >= 0) el._parent.children.splice(i, 1);
+      }
+      if (el) el._parent = this;
+      const i = ref ? this.children.indexOf(ref) : -1;
+      if (i >= 0) this.children.splice(i, 0, el); else this.children.push(el);
+      return el;
+    },
+    remove() { this.removed = true; },
     querySelector() { return holder.current; },
     getOption() { return selectedLang ? { languageCode: selectedLang } : null; },
     getAvailableQualityLevels() { return levels; },
@@ -494,8 +525,9 @@ const okFetch = (env) => (u) => {
     console.log('PASS 15 settings menu -> Captions pick persists + re-preferences');
   }
 
-  // 17. Menu proxies YouTube's own lower-right controls: the
-  // Miniplayer row clicks the real .ytp-miniplayer-button.
+  // 17. v2.20: the menu no longer proxies YouTube's Miniplayer —
+  // our floating player replaces it, even when YouTube's button
+  // exists in the DOM.
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
@@ -507,10 +539,9 @@ const okFetch = (env) => (u) => {
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     const row = findAll(root, (c) => c.dataset && c.dataset.action === 'miniplayer')[0];
-    assert.ok(row, 'Miniplayer row present when the button exists');
-    row.click();
-    assert.strictEqual(mini.clicks, 1, 'real YouTube miniplayer button clicked');
-    console.log('PASS 17 menu row proxies the real YouTube button');
+    assert.strictEqual(row, undefined, 'no Miniplayer row — the floating player replaces it');
+    assert.strictEqual(mini.clicks, 0, 'YouTube miniplayer button never proxied');
+    console.log('PASS 17 menu drops the YouTube Miniplayer row (v2.20 floating player)');
   }
 
   // 18. Centre cluster: tap shows it; play toggles; skips seek ±10s.
@@ -600,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.19.0');
+    assert.strictEqual(mf.version, '2.20.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -683,12 +714,12 @@ const okFetch = (env) => (u) => {
       dispatchEvent(ev) { this.events.push(ev.type); return true; },
       click() { this.clicks++; },
     };
-    env.sandbox.document.querySelector = (sel) => (sel === '.ytp-miniplayer-button' ? mini : null);
+    env.sandbox.document.querySelector = (sel) => (sel === '.ytp-size-button' ? mini : null);
     assert.strictEqual(env.player._classes.has('ytnf-on'), true, 'chrome hidden while overlay runs');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
-    const row = findAll(root, (c) => c.dataset && c.dataset.action === 'miniplayer')[0];
-    assert.ok(row, 'Miniplayer row present');
+    const row = findAll(root, (c) => c.dataset && c.dataset.action === 'theater')[0];
+    assert.ok(row, 'Theater row present');
     row.click();
     assert.deepStrictEqual(mini.events, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'],
       'full event sequence fired: ' + mini.events.join(','));
@@ -736,8 +767,8 @@ const okFetch = (env) => (u) => {
     console.log('PASS 24 minimum-up-time visibility model');
   }
 
-  // 25. Miniplayer BAR button: proxies the real button with the
-  // full event sequence when it exists.
+  // 25. Float BAR button (v2.20): enters our floating player and
+  // leaves YouTube's miniplayer button completely alone.
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
@@ -751,35 +782,36 @@ const okFetch = (env) => (u) => {
     const order = findAll(root, (c) => c.dataset && c.dataset.act).map((c) => c.dataset.act);
     assert.ok(order.indexOf('fs') < order.indexOf('pip') &&
       order.indexOf('mini') === order.indexOf('menu') - 1,
-      'v2.7 homes: FS before PiP (upper left), Miniplayer right before Settings (lower right): ' + order.join(','));
+      'v2.7 homes: FS before PiP (upper left), Float right before Settings (lower right): ' + order.join(','));
     findAll(root, (c) => c.dataset && c.dataset.act === 'mini')[0].click();
-    assert.deepStrictEqual(mini.events, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'],
-      'miniplayer fired via full sequence: ' + mini.events.join(','));
-    console.log('PASS 25 miniplayer bar button proxies the real button');
+    assert.deepStrictEqual(mini.events, [], 'YouTube miniplayer button untouched');
+    assert.strictEqual(env.sandbox.window.__ytnfFloat.state().active, true, 'floating player engaged');
+    assert.ok(env.sandbox.document.body.children.some((c) => c.id === 'ytnf-float'), 'glass window in the page');
+    console.log('PASS 25 float bar button engages the floating player');
   }
 
-  // 26. Miniplayer fallback sends the "i" hotkey when the button is
-  // absent; PiP bar button toggles presentation mode on tap only.
+  // 26. Float needs no YouTube button and no "i" hotkey (v2.20
+  // removed the fallback); PiP bar button toggles presentation
+  // mode on tap only.
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
     vm.runInContext(src, env.sandbox);
     await flush();
-    env.sandbox.KeyboardEvent = class { constructor(type, opts) { this.type = type; this.key = opts && opts.key; this.code = opts && opts.code; } };
     env.sandbox.document.querySelector = () => null; // no miniplayer button in DOM
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'mini')[0].click();
-    const keys = env.sandbox.document.body._dispatched;
-    assert.deepStrictEqual(keys.map((k) => k.type), ['keydown', 'keypress', 'keyup'],
-      'i-key sequence dispatched: ' + keys.map((k) => k.type).join(','));
-    assert.strictEqual(keys[0].key, 'i');
+    assert.strictEqual(env.sandbox.window.__ytnfFloat.state().active, true,
+      'float engages with no YouTube miniplayer button');
+    assert.deepStrictEqual(env.sandbox.document.body._dispatched || [], [],
+      'no i-key fallback dispatched');
     findAll(root, (c) => c.dataset && c.dataset.act === 'pip')[0].click();
     assert.deepStrictEqual(video.pipCalls, ['picture-in-picture'], 'PiP starts on tap');
     assert.strictEqual(video.disablePictureInPicture, false, 'YouTube PiP block lifted for the explicit tap');
     findAll(root, (c) => c.dataset && c.dataset.act === 'pip')[0].click();
     assert.deepStrictEqual(video.pipCalls, ['picture-in-picture', 'inline'], 'second tap exits PiP');
-    console.log('PASS 26 miniplayer i-key fallback + manual PiP toggle');
+    console.log('PASS 26 float without YouTube button + manual PiP toggle');
   }
 
   // 27. Compact layout: at miniplayer width the cluster shrinks and
@@ -1685,7 +1717,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.20.0', update_link: 'https://example.com/yt-2.20.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.21.0', update_link: 'https://example.com/yt-2.21.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1699,7 +1731,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.20.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.21.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1716,7 +1748,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.19.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2014,5 +2046,85 @@ const okFetch = (env) => (u) => {
     console.log('PASS 68 auto-resume: YouTube-ahead kept; autoplay toggle respected');
   }
 
-  console.log('ALL 66 TESTS PASS');
+  // 69. v2.20 floating player custody: entering moves the live
+  // player element into the glass window; exiting restores it
+  // to its exact slot; ✕ stops playback (YouTube default).
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    const pageHost = makeEl('div');
+    pageHost.appendChild(env.player);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    assert.strictEqual(F.state().active, true, 'float active');
+    const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
+    assert.ok(wrap, 'glass window appended to the page');
+    assert.strictEqual(env.player._parent, wrap, 'player moved into the window');
+    assert.strictEqual(env.player.style.width, '100%', 'player fills the window');
+    assert.strictEqual(pageHost.children.indexOf(env.player), -1, 'player left its page slot');
+    assert.strictEqual(F.state().w, 380, 'default width 380');
+    F.exit(false);
+    assert.strictEqual(F.state().active, false, 'float off');
+    assert.strictEqual(env.player._parent, pageHost, 'player restored to its slot');
+    assert.strictEqual(wrap.removed, true, 'window removed');
+    // ✕ = YouTube default: stop playback and close.
+    F.enter();
+    video.paused = false;
+    F.close();
+    assert.strictEqual(video.paused, true, 'close stops playback');
+    assert.strictEqual(F.state().active, false, 'close ends the float');
+    console.log('PASS 69 floating player custody: enter / restore / close-stops');
+  }
+
+  // 70. v2.20 gestures: drag moves and snaps to the nearest
+  // corner (A), the corner grip resizes (B), pinch resizes (B),
+  // and the geometry persists to prefs (D).
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
+    const st = F.state();
+    assert.strictEqual(st.x, 1024 - 380 - 16, 'default bottom-right x');
+    const pe = (type, id, x, y, target) => ({
+      pointerId: id, clientX: x, clientY: y, target: target || wrap,
+      preventDefault() {}, stopPropagation() {},
+    });
+    const fireDoc = (type, ev) => (env.listeners[type] || []).forEach((fn) => fn(ev));
+    // Drag up-left a little, release: nearest corner is top-left? No —
+    // from bottom-right, a small drag stays closest to bottom-right.
+    (wrap._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 1, 900, 700)));
+    fireDoc('pointermove', pe('pointermove', 1, 940, 720));
+    assert.ok(st.x > 1024 - 380 - 16, 'window follows the drag');
+    fireDoc('pointerup', pe('pointerup', 1, 940, 720));
+    assert.strictEqual(st.x, 1024 - 380 - 12, 'snapped to bottom-right corner x');
+    assert.strictEqual(st.y, 768 - 380 * 9 / 16 - 12, 'snapped to bottom-right corner y');
+    assert.strictEqual(env.storageData.ytnf_prefs.floatGeom.w, 380, 'geometry persisted (D)');
+    // Grip resize: +60px drag widens to 440.
+    const grip = wrap.children.find((c) => c.dataset && c.dataset.floatGrip);
+    assert.ok(grip, 'resize grip present');
+    (grip._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 7, 1000, 700, grip)));
+    fireDoc('pointermove', pe('pointermove', 7, 1060, 700, grip));
+    assert.strictEqual(st.w, 440, 'grip drag resizes');
+    fireDoc('pointerup', pe('pointerup', 7, 1060, 700, grip));
+    assert.strictEqual(env.storageData.ytnf_prefs.floatGeom.w, 440, 'resized geometry persisted');
+    // Pinch: two pointers, distance 100 -> 200 doubles the width.
+    (wrap._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 1, 500, 400)));
+    (wrap._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 2, 600, 400)));
+    fireDoc('pointermove', pe('pointermove', 2, 700, 400));
+    assert.strictEqual(st.w, 880, 'pinch doubles the width');
+    fireDoc('pointerup', pe('pointerup', 2, 700, 400));
+    fireDoc('pointerup', pe('pointerup', 1, 500, 400));
+    F.exit(false);
+    console.log('PASS 70 float gestures: drag+snap, grip resize, pinch, persistence');
+  }
+
+  console.log('ALL 68 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -207,7 +207,7 @@ Notes / trade-offs:
 
 ## Install in Orion (iPhone / iPad)
 
-1. Download `yt-native-fullscreen-orion-2.19.0.zip` to your iPhone
+1. Download `yt-native-fullscreen-orion-2.20.0.zip` to your iPhone
    (Files → Downloads). **Don't unzip it.** The `.xpi` is the same
    package. If you installed v1.0/v1.1, remove that version first.
 2. Orion: **Settings → Extensions** → turn **Firefox extensions** on.
@@ -219,6 +219,21 @@ Notes / trade-offs:
 5. If the subtitles menu doesn't appear, check iPhone
    **Settings → Accessibility → Subtitles & Captioning →
    Closed Captions + SDH** is on.
+
+## On-device checks for v2.20.0
+
+0. **Floating player (new)**: tap the Float button (lower-right
+   pill, was Miniplayer). The video lifts into a Liquid Glass
+   window. Drag it around — on release it snaps to the nearest
+   corner. Drag the corner grip (bottom-right) or pinch with
+   two fingers to resize; double-tap the window to cycle
+   small/medium/large. Its position and size are remembered.
+   Browse Home/search with it playing; open another video (or
+   let Up Next advance) — the new video takes over the window.
+   The window's ⤢ button returns the player to the watch page;
+   ✕ stops playback and closes (YouTube's miniplayer default).
+   A swipe down on the watch-page player also floats it.
+   YouTube's own miniplayer is no longer used at all.
 
 ## On-device checks for v2.19.0
 

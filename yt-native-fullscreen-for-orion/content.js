@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.2';
+  var VERSION = '2.20.3';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -1149,7 +1149,11 @@
       FLOAT.resize = { id: 't' + t.identifier, sx: t.clientX, sy: t.clientY, w0: FLOAT.w };
     }, { passive: false });
     wrap.appendChild(grip);
-    wrap.addEventListener('pointerdown', floatPointerDown);
+    // Capture phase (v2.20.3): YouTube's own player handlers
+    // sit between the video and this wrap in the bubble path
+    // and swallow pointer/touch starts, which starved every
+    // drag in v2.20.0–2.20.2. Capture reaches us first.
+    wrap.addEventListener('pointerdown', floatPointerDown, true);
     floatWireTouch(wrap);
     wrap.addEventListener('click', function () {}, false);
     return wrap;
@@ -1270,14 +1274,18 @@
     FLOAT.docWired = true;
     document.addEventListener('pointermove', function (e) {
       if (!FLOAT.active || !e || e.pointerType === 'touch') return;
-      floatPointMove(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
-    });
+      if (floatPointMove(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY)) {
+        // Engaged: claim the gesture so YouTube never sees it.
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
     function up(e) {
       if (!FLOAT.active || !e || e.pointerType === 'touch') return;
       floatPointUp(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
     }
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', up);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
   }
 
   function floatWireTouch(wrap) {
@@ -1290,7 +1298,7 @@
         var t = e.changedTouches[i];
         floatPointDown('t' + t.identifier, t.clientX, t.clientY);
       }
-    }, { passive: true });
+    }, { passive: true, capture: true });
     wrap.addEventListener('touchmove', function (e) {
       if (!FLOAT.active || !e.changedTouches) return;
       var engaged = false;
@@ -1300,8 +1308,11 @@
       }
       // Claim the gesture: the page must not scroll and
       // YouTube must not see a seek or a double-tap.
-      if (engaged && e.cancelable) e.preventDefault();
-    }, { passive: false });
+      if (engaged) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      }
+    }, { passive: false, capture: true });
     function tend(e) {
       if (!FLOAT.active || !e.changedTouches) return;
       for (var i = 0; i < e.changedTouches.length; i++) {
@@ -1309,8 +1320,8 @@
         floatPointUp('t' + t.identifier, t.clientX, t.clientY);
       }
     }
-    wrap.addEventListener('touchend', tend);
-    wrap.addEventListener('touchcancel', tend);
+    wrap.addEventListener('touchend', tend, true);
+    wrap.addEventListener('touchcancel', tend, true);
   }
 
   function floatFillPlayer(player) {
@@ -1393,7 +1404,19 @@
       if (FLOAT.dockStyle) return;
       var st = document.createElement('style');
       st.id = 'ytnf-float-css';
-      st.textContent = 'ytd-miniplayer{display:none!important;}';
+      st.textContent =
+        // YouTube's miniplayer shell stays hidden (v2.20.2).
+        'ytd-miniplayer{display:none!important;}' +
+        // v2.20.3: in miniplayer mode YouTube sizes the video
+        // from its own dock layout, ignoring our window — the
+        // video must fill the window at any window size.
+        '#ytnf-float .html5-video-container{width:100%!important;height:100%!important;}' +
+        '#ytnf-float video{width:100%!important;height:100%!important;left:0!important;top:0!important;}' +
+        // v2.20.3: none of YouTube's in-player chrome survives
+        // inside the window (its miniplayer return/pause
+        // buttons, bezel, big play) — only the video and our
+        // overlay are direct children that stay visible.
+        '#ytnf-float #movie_player>:not(.html5-video-container):not(#ytnf-apple):not(#ytnf-toast){display:none!important;}';
       var host = document.head || document.documentElement;
       if (host && host.appendChild) host.appendChild(st);
       FLOAT.dockStyle = st;
@@ -1408,6 +1431,9 @@
     if (!player || !FLOAT.wrap) return;
     floatSeatPlayer(player);
     FLOAT.active = true;
+    // Our chrome-hiding class must be on the player inside the
+    // window (a proxied miniplayer click takes it off first).
+    try { if (player.classList) player.classList.add('ytnf-on'); } catch (e) {}
     floatSetDockHidden(true);
     floatApply(false);
     floatKeeperStart();
@@ -1435,6 +1461,11 @@
           log('floating player custody re-taken');
         } catch (e) {}
       }
+      try {
+        if (FLOAT.player.classList && !FLOAT.player.classList.contains('ytnf-on')) {
+          FLOAT.player.classList.add('ytnf-on');
+        }
+      } catch (e) {}
     }, 300);
     // v2.20.2: a page/window resize (rotation, split view)
     // must never strand the window off-screen — re-clamp it

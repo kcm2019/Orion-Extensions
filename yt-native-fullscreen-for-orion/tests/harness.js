@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.2');
+    assert.strictEqual(mf.version, '2.20.3');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.2'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.3'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2268,5 +2268,30 @@ const okFetch = (env) => (u) => {
     console.log('PASS 75 viewport resize re-clamps the window on-screen');
   }
 
-  console.log('ALL 73 TESTS PASS');
+  // 76. v2.20.3 float CSS: the video is forced to fill the
+  // window at any size, and every YouTube chrome layer inside
+  // the player is hidden — only the video, our overlay and
+  // our toast may show.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    const css = String(F.state().dockStyle.textContent);
+    assert.ok(css.includes('#ytnf-float video{width:100%!important;height:100%!important'),
+      'video forced to fill the window');
+    assert.ok(css.includes('.html5-video-container{width:100%!important'),
+      'video container forced to fill');
+    assert.ok(css.includes(':not(.html5-video-container):not(#ytnf-apple):not(#ytnf-toast)'),
+      'blanket chrome hide keeps only video + overlay + toast');
+    assert.ok(env.player._classes.has('ytnf-on'), 'chrome-hide class on the player in the window');
+    F.exit(false);
+    console.log('PASS 76 float CSS: video fills, YouTube chrome hidden');
+  }
+
+  console.log('ALL 74 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

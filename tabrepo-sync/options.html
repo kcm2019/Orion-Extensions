@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TabRepo Sync — Settings</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<h1>TabRepo Sync — Settings</h1>
+
+<section>
+  <h2>1. GitHub access</h2>
+  <p class="note">Create a <strong>fine-grained personal access token</strong> on GitHub:
+    Settings → Developer settings → Personal access tokens → Fine-grained tokens.
+    Set <em>Repository access</em> to <strong>Only select repositories</strong> and pick your tab-sync repo,
+    then under Permissions → Repository permissions set <strong>Contents: Read and write</strong>.
+    Nothing else is needed. The token is stored only in this browser's local extension storage.</p>
+  <label>Personal access token
+    <input type="password" id="token" autocomplete="off" placeholder="github_pat_…">
+  </label>
+  <div class="row">
+    <button id="testBtn">Test Connection</button>
+    <span id="testResult" class="muted"></span>
+  </div>
+  <div class="row">
+    <button id="loadReposBtn">Load My Repos</button>
+    <select id="repoSelect"><option value="">— pick a repo —</option></select>
+  </div>
+  <label>Repository owner <input type="text" id="owner" placeholder="your-github-username"></label>
+  <label>Repository name <input type="text" id="repo" placeholder="tab-sync"></label>
+  <label>Branch <input type="text" id="branch" placeholder="main"></label>
+</section>
+
+<section>
+  <h2>2. This device</h2>
+  <p class="note">The device name decides this device's file in the repo. It was auto-generated and you can
+    change it freely — this device only ever writes its own file:
+    <strong id="filePreview">devices/….txt</strong></p>
+  <label>Device name <input type="text" id="deviceName"></label>
+  <label class="check"><input type="checkbox" id="deleteOldAfterRename">
+    If I renamed this device, delete the old device file after the first successful sync to the new file</label>
+</section>
+
+<section>
+  <h2>3. Sync</h2>
+  <label>Check for changes every
+    <select id="syncInterval">
+      <option value="1">1 minute</option>
+      <option value="5">5 minutes</option>
+      <option value="15">15 minutes</option>
+      <option value="30">30 minutes</option>
+    </select>
+  </label>
+  <p class="note">Sync is interval-based: tab changes only mark this device as “dirty”. At each check,
+    the extension commits only if something changed. Sync Now in the popup always syncs immediately.</p>
+  <label class="check"><input type="checkbox" id="pauseSync"> Pause sync on this device</label>
+</section>
+
+<section>
+  <h2>4. Exclusions</h2>
+  <p class="note">One domain per line. A listed domain and all its subdomains are never synced
+    (e.g. <code>bank.com</code> also blocks <code>login.bank.com</code>). Private/incognito windows and
+    non-http(s) pages are always excluded, regardless of this list.</p>
+  <label>Blocked domains
+    <textarea id="blocklist" rows="5" placeholder="bank.com&#10;health.example.org"></textarea>
+  </label>
+</section>
+
+<section>
+  <h2>5. Encryption (optional)</h2>
+  <p class="note">Set a passphrase to encrypt tab titles and URLs in this device's file with
+    AES-GCM (key derived via PBKDF2-SHA256, 200,000 rounds). Enter the <strong>same passphrase</strong>
+    on your other devices so they can view, search, and restore these tabs.
+    <strong>Tradeoff:</strong> the file header — device name, tab count, and last-updated time — stays
+    readable in the repo; only the tab list itself is encrypted. If you forget the passphrase, the
+    synced tabs cannot be recovered.</p>
+  <label>Passphrase <input type="password" id="passphrase" autocomplete="new-password"
+    placeholder="(leave blank to keep current)"></label>
+  <label class="check"><input type="checkbox" id="clearPassphrase"> Remove passphrase (sync in plain text)</label>
+  <div class="muted" id="passStatus"></div>
+</section>
+
+<div class="row sticky">
+  <button id="saveBtn" class="primary">Save Settings</button>
+  <span id="saveResult" class="muted"></span>
+</div>
+
+<script src="common.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

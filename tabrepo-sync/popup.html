@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TabRepo Sync</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <h1>TabRepo Sync</h1>
+  <button id="openOptions" title="Settings">⚙ Settings</button>
+</header>
+
+<section id="selfCard" class="card">
+  <div class="selfName" id="selfName">This device</div>
+  <div class="muted" id="selfFile"></div>
+  <div class="muted" id="selfStatus">Loading…</div>
+  <div class="error" id="selfError"></div>
+  <div class="row">
+    <button id="syncNow" class="primary">Sync Now</button>
+    <button id="snapshot">Snapshot</button>
+    <label class="pauseLabel"><input type="checkbox" id="pauseToggle"> Pause sync</label>
+  </div>
+  <div class="muted" id="actionResult"></div>
+</section>
+
+<section class="card">
+  <div class="row">
+    <input type="search" id="search" placeholder="Search tabs across all devices…">
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="dupToggle"> Show duplicate URLs</label>
+    <button id="refreshDevices">Refresh devices</button>
+  </div>
+  <div id="dupSection" hidden></div>
+  <div id="deviceList">Loading devices…</div>
+</section>
+
+<script src="common.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

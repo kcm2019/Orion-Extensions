@@ -165,8 +165,11 @@ async function collectTabs(s) {
   var wins = await browser.windows.getAll({ populate: true, windowTypes: ["normal"] });
   var out = [];
   wins.forEach(function (win) {
-    if (win.incognito) return;
-    var tabs = (win.tabs || []).slice().sort(function (a, b) { return a.index - b.index; })
+    if (!win || win.incognito) return;
+    /* Orion can return null placeholder entries in win.tabs (unmaterialised
+       tabs) — filter to real tab objects before touching .index/.url. */
+    var tabs = (win.tabs || []).filter(function (t) { return !!t && typeof t.url === "string"; })
+      .slice().sort(function (a, b) { return (a.index || 0) - (b.index || 0); })
       .filter(function (t) { return C.isSyncableUrl(t.url, s.blocklist); })
       .map(function (t) { return { title: t.title || "", url: t.url, pinned: !!t.pinned }; });
     if (tabs.length) out.push({ tabs: tabs });
@@ -178,12 +181,13 @@ async function collectClosed(s) {
   try {
     var recent = await browser.sessions.getRecentlyClosed({ maxResults: 25 });
     recent.forEach(function (item) {
+      if (!item) return;
       var tabs = [];
       if (item.tab) tabs = [item.tab];
       else if (item.window && item.window.tabs) tabs = item.window.tabs;
       tabs.forEach(function (t) {
         if (out.length >= 25) return;
-        if (!t.url || !C.isSyncableUrl(t.url, s.blocklist)) return;
+        if (!t || !t.url || !C.isSyncableUrl(t.url, s.blocklist)) return;
         out.push({
           title: t.title || "", url: t.url,
           closedAt: item.lastModified ? new Date(item.lastModified).toISOString() : ""
@@ -348,7 +352,8 @@ async function restoreDevice(path) {
     winCount++;
     tabCount += urls.length;
     if (created && created.tabs) {
-      var createdTabs = created.tabs.slice().sort(function (a, b) { return a.index - b.index; });
+      var createdTabs = created.tabs.filter(function (t) { return !!t; })
+        .slice().sort(function (a, b) { return (a.index || 0) - (b.index || 0); });
       for (var j = 0; j < win.tabs.length; j++) {
         if (win.tabs[j].pinned && createdTabs[j]) {
           try { await browser.tabs.update(createdTabs[j].id, { pinned: true }); } catch (e) {}

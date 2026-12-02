@@ -62,7 +62,7 @@
     settings: null, perSite: {}, autoSites: [], blocklist: [], progress: {}, highlights: {}, library: [], history: [],
     host: C.hostOf(location.href), detected: null, pill: null, pillShrunk: false,
     reader: null, content: null, articleEl: null, bar: null, statusEl: null,
-    current: null, headings: [], open: false, dismissed: false, autoOpened: false,
+    current: null, headings: [], open: false, dismissed: false, autoOpened: false, sitePromptShown: false,
     aaScope: 'global', stitching: false, saveTimer: null, selBar: null,
     embedLoadMs: 9000, // social iframe load watchdog (v1.18.6)
     menuReadyMs: 2500, // in-page menu panel handshake (v1.18.8)
@@ -165,6 +165,16 @@
     '.br-status{text-align:center;color:var(--br-secondary);font:500 13px -apple-system,system-ui,sans-serif;padding:26px 0 6px}',
     '.br-resume{position:sticky;bottom:18px;margin:0 auto;width:max-content;max-width:90%;background:#0A84FF;color:#fff;',
     'font:600 13px -apple-system,system-ui,sans-serif;padding:9px 16px;border-radius:999px;box-shadow:0 8px 24px rgba(10,132,255,.4);text-align:center;transition:opacity .25s ease,transform .25s ease}',
+    '#br-siteprompt{position:fixed;left:12px;right:12px;bottom:18px;z-index:7;background:rgba(28,28,30,.96);color:#fff;border-radius:18px;padding:14px 16px;box-shadow:0 14px 40px rgba(0,0,0,.4);font-family:-apple-system,system-ui,sans-serif;opacity:0;transform:translateY(14px);pointer-events:none;transition:opacity .3s ease,transform .3s ease}',
+    '#br-reader.br-bar-bottom #br-siteprompt{bottom:calc(84px + env(safe-area-inset-bottom,0px))}',
+    '#br-siteprompt.br-on{opacity:1;transform:none;pointer-events:auto}',
+    '#br-siteprompt .br-sp-row{display:flex;align-items:flex-start;gap:10px}',
+    '#br-siteprompt .br-sp-text{flex:1;font:600 15px -apple-system,system-ui,sans-serif;line-height:1.35}',
+    '#br-siteprompt .br-sp-x{appearance:none;border:0;background:transparent;color:rgba(255,255,255,.55);font-size:14px;padding:2px 4px;cursor:pointer}',
+    '#br-siteprompt .br-sp-btns{display:flex;gap:10px;margin-top:12px}',
+    '#br-siteprompt .br-sp-btns button{flex:1;appearance:none;border:0;border-radius:10px;padding:10px 8px;font:600 14px -apple-system,system-ui,sans-serif;cursor:pointer;color:#fff}',
+    '#br-siteprompt .br-sp-always{background:#0A84FF}',
+    '#br-siteprompt .br-sp-block{background:#FF3B30}',
     '.br-backdrop{position:fixed;inset:0;z-index:5;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .26s ease}',
     '.br-backdrop.br-on{opacity:1;pointer-events:auto}',
     '.br-sheet{position:fixed;top:calc(env(safe-area-inset-top,0px) + 58px);right:12px;z-index:6;',
@@ -2344,6 +2354,70 @@
     openReader();
   }
 
+  // Site prompt (v1.21.5, Kurt's rework): when the reader
+  // opens on a site that is on neither list, ask once per
+  // page load — "Want to use reader always on this site?"
+  // — with the two answers that settle the site's status:
+  // Always use (adds the host to the Always Open list) or
+  // Block site (the global blocklist, same effect as the
+  // Aa menu's Never Open Reader on This Site). Replaces
+  // the old block-only prompt. Never shown for library
+  // articles, blocked hosts, social-excluded hosts, or a
+  // host already on the Always Open list.
+  function dismissSitePrompt() {
+    var c = document.getElementById('br-siteprompt');
+    if (!c) return;
+    c.classList.remove('br-on');
+    setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); }, 260);
+  }
+
+  function showSitePrompt() {
+    if (!S.open || !S.reader) return;
+    if (document.getElementById('br-siteprompt')) return;
+    var card = el('div'); card.id = 'br-siteprompt';
+    var row = el('div', 'br-sp-row');
+    row.appendChild(el('div', 'br-sp-text', 'Want to use reader always on this site?'));
+    var x = el('button', 'br-sp-x', '\u2715');
+    x.setAttribute('aria-label', 'Dismiss');
+    x.addEventListener('click', dismissSitePrompt);
+    row.appendChild(x);
+    card.appendChild(row);
+    var btns = el('div', 'br-sp-btns');
+    var always = el('button', 'br-sp-always', 'Always use');
+    always.addEventListener('click', function () {
+      if (S.autoSites.indexOf(S.host) < 0) S.autoSites.push(S.host);
+      storageSet(K.autoSites, S.autoSites);
+      dismissSitePrompt();
+      showToast('Reader will always open on ' + S.host);
+    });
+    var block = el('button', 'br-sp-block', 'Block site');
+    block.addEventListener('click', function () {
+      if (S.blocklist.indexOf(S.host) < 0) S.blocklist.push(S.host);
+      storageSet(K.blocklist, S.blocklist);
+      S.autoSites = S.autoSites.filter(function (h) { return h !== S.host; });
+      storageSet(K.autoSites, S.autoSites);
+      dismissSitePrompt();
+      closeReader();
+      dismissPill();
+      showToast('Reader blocked on ' + S.host);
+    });
+    btns.appendChild(always);
+    btns.appendChild(block);
+    card.appendChild(btns);
+    S.reader.appendChild(card);
+    requestAnimationFrame(function () { requestAnimationFrame(function () { card.classList.add('br-on'); }); });
+  }
+
+  function maybeShowSitePrompt() {
+    if (S.sitePromptShown) return;
+    if (!S.open || !S.current || S.current.fromLibrary) return;
+    if (!S.host || isBlockedHost(S.host)) return;
+    if (socialExcluded()) return;
+    if (S.autoSites.indexOf(S.host) >= 0) return;
+    S.sitePromptShown = true;
+    setTimeout(showSitePrompt, 900);
+  }
+
   function openReader() {
     if (isBlockedHost(S.host)) return;
     if (!S.detected) S.detected = extractArticle(document, location.href);
@@ -2374,6 +2448,7 @@
     // Only now — kill already run — may embeds start loading.
     activateEmbeds();
     maybeAutoTranslate();
+    maybeShowSitePrompt();
   }
 
   function openSavedArticle(item) {
@@ -3234,6 +3309,7 @@
 
   function closeReader() {
     if (!S.reader) return;
+    dismissSitePrompt();
     stopTopGuard();
     stopLateImageWatch();
     stopSweepWindow();

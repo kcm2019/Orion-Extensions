@@ -1,4 +1,24 @@
-# Beautiful Reader for Orion — v1.21.4
+# Beautiful Reader for Orion — v1.21.5
+
+## What's new in v1.21.5
+
+The site prompt, reworked per Kurt's spec. The old
+block-only prompt ("Don't want to use reader on
+this site? [Block site]") is replaced with
+"Want to use reader always on this site?" and two
+answers: Always use (the host joins the Always
+Open list, so the reader auto-opens there from now
+on) and Block site (the host joins the global
+blocklist and the reader closes — same effect as
+the Aa menu's Never Open Reader on This Site).
+Appearance rules are unchanged: the prompt shows
+when the reader opens on a site that is on neither
+list, once per page load, and never for library
+articles, blocked hosts, or social-excluded hosts.
+Dismissing it with the x changes neither list.
+
+New suite e2e-siteprompt.js (19 checks).
+
 
 ## What's new in v1.21.4
 

@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.17.0';
+  var VERSION = '2.18.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -832,7 +832,7 @@
     volTrack: null, volFill: null, volKnob: null, volBtn: null,
     airplayBtn: null, airplayWireless: false,
     gearPill: null, scrubTrack: null, scrubBubble: null,
-    volScrubbing: false, lastPlayingAt: 0, resumeGuardUntil: 0,
+    volScrubbing: false, lastPlayingAt: 0, resumeGuardUntil: 0, endedAt: 0,
   };
 
   var MIN_VISIBLE_MS = 5000; // Kurt's rule: once up, the UI stays up at least 5s
@@ -1240,7 +1240,7 @@
     });
     v.addEventListener('pause', function () {
       if (PREFS.resumeOnExit && AUI.resumeGuardUntil &&
-          Date.now() < AUI.resumeGuardUntil && !v.ended) {
+          Date.now() < AUI.resumeGuardUntil && !nearEnd(v)) {
         try { v.play(); } catch (e) {}
       }
     });
@@ -1251,7 +1251,7 @@
       if (mode === 'inline' && prev === 'picture-in-picture') onPresentationExit(v);
     });
     v.addEventListener('webkitendfullscreen', function () { onPresentationExit(v); });
-    v.addEventListener('ended', function () { updateTransport(); showUI(); });
+    v.addEventListener('ended', function () { AUI.endedAt = Date.now(); updateTransport(); showUI(); });
     // AirPlay active state (v2.13): WebKit reports wireless
     // playback on the element; the native player turns its
     // AirPlay glyph blue and glowing while it's live — so do we.
@@ -1280,6 +1280,7 @@
     // the previous video must not linger over the new one.
     if (AUI.panelOpen) closePanel();
     AUI.page = 'main';
+    AUI.endedAt = 0;
     updateTransport();
     scheduleHide();
     log('adopted live video element');
@@ -1334,6 +1335,7 @@
   }
 
   function onVideoEnded() {
+    AUI.endedAt = Date.now();
     if (PREFS.sleepMinutes === -1) {
       PREFS.sleepMinutes = 0;
       savePrefs();
@@ -2345,16 +2347,38 @@
     updateTransport();
   }
 
+  // v2.18 (Kurt): "ended" is wider than the element's ended flag.
+  // iOS exits native fullscreen as the stream hits the end, often
+  // BEFORE v.ended settles, and YouTube's queue advance pauses /
+  // tears down the element right after — a resume keyed on
+  // v.ended alone saw "was playing a moment ago" and replayed
+  // the finished video from the top instead of letting it end
+  // or the queue move on. Near-the-end and just-ended both count.
+  function nearEnd(v) {
+    if (!v) return false;
+    try { if (v.ended) return true; } catch (e) {}
+    if (AUI.endedAt && Date.now() - AUI.endedAt < 5000) return true;
+    try {
+      var d = v.duration;
+      if (isFinite(d) && d > 0 && (v.currentTime || 0) >= d - 0.75) return true;
+    } catch (e) {}
+    return false;
+  }
+
   function onPresentationExit(v) {
     if (!PREFS.resumeOnExit) return;
-    if (!v || v.ended) return;
+    if (!v) return;
+    if (nearEnd(v)) {
+      log('presentation exit at end of video — not resuming');
+      return;
+    }
     var wasPlaying = !v.paused ||
       (AUI.lastPlayingAt && Date.now() - AUI.lastPlayingAt < 1500);
     if (!wasPlaying) return;
     AUI.resumeGuardUntil = Date.now() + 800;
     try { if (v.paused) v.play(); } catch (e) {}
     setTimeout(function () {
-      if (PREFS.resumeOnExit && v.paused && !v.ended) {
+      if (PREFS.resumeOnExit && v.paused && !nearEnd(v)) {
         try { v.play(); } catch (e) {}
       }
     }, 300);
@@ -2457,7 +2481,7 @@
 
       var root = document.createElement('div');
       root.id = 'ytnf-apple';
-      root.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:58;pointer-events:none;' + FONT;
+      root.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;z-index:200;pointer-events:none;' + FONT;
 
       /* centre transport cluster */
       var center = document.createElement('div');
@@ -2702,7 +2726,61 @@
         'opacity:0;visibility:hidden;transition:opacity .25s ease;');
       root.appendChild(gearPill);
 
-      root.addEventListener('click', function (e) { try { e.stopPropagation(); } catch (err) {} });
+      // v2.18 (Kurt): desktop mouse users got dead buttons. The
+      // buttons' own click handlers all stopPropagation, so a
+      // click that REACHES the root means the button's own
+      // handler never ran (lost in a player rebuild / reparent)
+      // — dispatch the same action here, by data-act, as a
+      // fallback. Pointer-driven acts (scrub, volume track)
+      // are excluded; they have their own pointer handlers.
+      function ytnfActFallback(act) {
+        var v = null;
+        if (act === 'play') { togglePlayPause(); showUI(); return; }
+        if (act === 'back' || act === 'fwd') {
+          v = syncVideo(); if (!v) return;
+          try {
+            if (act === 'back') v.currentTime = Math.max(0, (v.currentTime || 0) - 10);
+            else {
+              var d = isFinite(v.duration) ? v.duration : (v.currentTime || 0) + 10;
+              v.currentTime = Math.min(d, (v.currentTime || 0) + 10);
+            }
+          } catch (err) {}
+          updateTransport(); showUI(); return;
+        }
+        if (act === 'menu') {
+          if (AUI.panelOpen) { closePanel(); scheduleHide(); }
+          else { showUI(); openPanel(); }
+          return;
+        }
+        if (act === 'fs') { activateNativeFullscreen(); return; }
+        if (act === 'mini') { hideUI(); activateMiniplayer(); return; }
+        if (act === 'pip') { togglePiP(); showUI(); return; }
+        if (act === 'airplay') {
+          v = syncVideo(); if (!v) return;
+          if (typeof v.webkitShowPlaybackTargetPicker === 'function') {
+            try { v.webkitShowPlaybackTargetPicker(); }
+            catch (err) { showToast('AirPlay picker failed'); }
+          } else showToast('AirPlay is not available for this video in the browser');
+          showUI(); return;
+        }
+        if (act === 'volbtn') {
+          v = syncVideo(); if (!v) return;
+          try {
+            v.muted = !v.muted;
+            if (!v.muted && (v.volume || 0) <= 0) v.volume = 0.5;
+          } catch (err) {}
+          updateVolumeUI(); showUI(); return;
+        }
+      }
+      try { window.__ytnfActFallback = ytnfActFallback; } catch (err) {}
+      root.addEventListener('click', function (e) {
+        try {
+          var t = e && e.target;
+          var actEl = (t && typeof t.closest === 'function') ? t.closest('[data-act]') : null;
+          if (actEl && actEl.dataset && actEl.dataset.act) ytnfActFallback(actEl.dataset.act);
+        } catch (err) {}
+        try { e.stopPropagation(); } catch (err) {}
+      });
 
       /* scrub wiring: pointerdown on the track, move/up on document.
          The document handlers register ONCE (they read AUI state at
@@ -2734,7 +2812,7 @@
           if (AUI.scrubBubble) AUI.scrubBubble.style.display = 'none';
           if (AUI.scrubX != null) scrubTo(AUI.scrubX, true); // exact final seek
           var v = syncVideo();
-          if (v && AUI.wasPlaying) { try { v.play(); } catch (err) {} }
+          if (v && AUI.wasPlaying && !nearEnd(v)) { try { v.play(); } catch (err) {} }
           AUI.wasPlaying = false;
           AUI.lastActivity = Date.now();
           updateTransport();
@@ -2746,7 +2824,7 @@
           if (AUI.scrubKnob) AUI.scrubKnob.style.transform = 'translate(-50%,-50%)';
           if (AUI.scrubBubble) AUI.scrubBubble.style.display = 'none';
           var v = syncVideo();
-          if (v && AUI.wasPlaying) { try { v.play(); } catch (err) {} }
+          if (v && AUI.wasPlaying && !nearEnd(v)) { try { v.play(); } catch (err) {} }
           AUI.wasPlaying = false;
           updateTransport();
           scheduleHide();
@@ -2863,6 +2941,26 @@
         }
       }, true);
     });
+    document.addEventListener('mousemove', function (e) {
+      // Desktop (v2.18): hovering the player with a mouse must
+      // raise the chrome. The only mouse trigger used to be a
+      // mousemove listener on the player element captured at
+      // build time — when YouTube rebuilds the player (routine
+      // on desktop), that wiring is left on a dead element and
+      // the buttons can never even be revealed, let alone
+      // clicked. This document-level check reads the CURRENT
+      // player every time.
+      if (AUI.visible || !AUI.root || !AUI.player) return;
+      var t = e && e.target;
+      if (!t) return;
+      var inside = false;
+      try {
+        inside = !!((typeof t.closest === 'function' &&
+            t.closest('#movie_player, .html5-video-player')) ||
+          (AUI.player.contains && AUI.player.contains(t)));
+      } catch (err) {}
+      if (inside) showUI();
+    }, true);
     document.addEventListener('click', function (e) {
       if (!AUI.root) return; // overlay not mounted: stock YouTube behaviour
       if (AUI.swallowNextClick) {

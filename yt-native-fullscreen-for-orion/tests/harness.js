@@ -598,7 +598,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.17.0');
+    assert.strictEqual(mf.version, '2.18.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1683,7 +1683,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.18.0', update_link: 'https://example.com/yt-2.18.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.19.0', update_link: 'https://example.com/yt-2.19.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1697,7 +1697,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.18.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.19.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1714,7 +1714,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.17.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.18.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -1909,5 +1909,60 @@ const okFetch = (env) => (u) => {
     console.log('PASS 64 light mode: below-player cards follow the page theme');
   }
 
-  console.log('ALL 62 TESTS PASS');
+  // 65. End of video (v2.18, Kurt): iOS exits native fullscreen
+  // as the stream hits the end, often BEFORE v.ended settles —
+  // the resume-after-exit must not replay a finished video,
+  // while a mid-video exit still resumes.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    video.currentTime = 99.9; video.duration = 100;
+    video.paused = false; video.ended = false;
+    (video.listeners.timeupdate || []).forEach((fn) => fn());
+    video.paused = true; // the exit / end pauses it
+    (video.listeners.webkitendfullscreen || []).forEach((fn) => fn());
+    await flush();
+    assert.strictEqual(video.paused, true, 'finished video stays finished on fullscreen exit');
+    video.currentTime = 50; AUI.endedAt = 0; video.paused = false;
+    (video.listeners.timeupdate || []).forEach((fn) => fn());
+    video.paused = true;
+    (video.listeners.webkitendfullscreen || []).forEach((fn) => fn());
+    assert.strictEqual(video.paused, false, 'mid-video fullscreen exit still resumes');
+    console.log('PASS 65 end of video: no replay on presentation exit');
+  }
+
+  // 66. Desktop mouse (v2.18, Kurt): hovering the player raises
+  // the chrome via a document-level mousemove (player rebuilds
+  // can't strand it), the root sits above YouTube's desktop
+  // chrome layers, and a click that reaches the root dispatches
+  // its data-act action as a fallback.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    assert.ok(AUI.root.style.cssText.includes('z-index:200'), 'root above desktop chrome layers');
+    AUI.visible = false;
+    (env.listeners.mousemove || []).forEach((fn) => fn({
+      target: { closest: (sel) => (sel.includes('movie_player') ? {} : null) },
+    }));
+    assert.strictEqual(AUI.visible, true, 'mouse hover raises the chrome');
+    video.paused = false;
+    const root = env.player.children.find((c) => c.id === 'ytnf-apple');
+    const ev = {
+      target: { closest: (sel) => (sel === '[data-act]' ? { dataset: { act: 'play' } } : null) },
+      stopPropagation() {},
+    };
+    (root._ls.click || []).forEach((fn) => fn(ev));
+    assert.strictEqual(video.paused, true, 'delegated fallback toggles play/pause');
+    console.log('PASS 66 desktop mouse: hover shows UI, buttons act');
+  }
+
+  console.log('ALL 64 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

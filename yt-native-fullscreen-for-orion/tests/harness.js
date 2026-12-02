@@ -111,12 +111,13 @@ function makeVideo() {
   };
 }
 
-function makeEnv({ hostname = 'www.youtube.com', video = null, playerResponse = null, selectedLang = null, fetchImpl = null, initialPrefs = null, levels = [] } = {}) {
+function makeEnv({ hostname = 'www.youtube.com', video = null, playerResponse = null, selectedLang = null, fetchImpl = null, initialPrefs = null, initialResume = null, levels = [] } = {}) {
   const listeners = {};
   const injected = [];
   const store = {};
   const fetched = [];
   const storageData = initialPrefs ? { ytnf_prefs: initialPrefs } : {};
+  if (initialResume) storageData.ytnf_resume = initialResume;
   const storageSetCalls = [];
 
   const holder = { current: video };
@@ -516,7 +517,8 @@ const okFetch = (env) => (u) => {
   {
     const video = makeVideo();
     video.currentTime = 50; video.duration = 200; video.paused = true;
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]),
+      initialPrefs: { autoPlayOnLoad: false } }); // v2.19: this test drives play itself
     env.sandbox.fetch = okFetch(env);
     vm.runInContext(src, env.sandbox);
     await flush();
@@ -598,7 +600,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.18.0');
+    assert.strictEqual(mf.version, '2.19.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1683,7 +1685,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.19.0', update_link: 'https://example.com/yt-2.19.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.20.0', update_link: 'https://example.com/yt-2.20.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1697,7 +1699,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.19.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.20.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1714,7 +1716,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.18.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.19.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -1964,5 +1966,53 @@ const okFetch = (env) => (u) => {
     console.log('PASS 66 desktop mouse: hover shows UI, buttons act');
   }
 
-  console.log('ALL 64 TESTS PASS');
+  // 67. Auto-resume + autoplay on load (v2.19, Kurt): a stored
+  // position ahead of YouTube's restored one wins the seek, and
+  // a paused-on-load video starts playing by itself. Watching
+  // on banks the position back to storage.
+  {
+    const video = makeVideo();
+    video.paused = true; // loaded but not started
+    video.currentTime = 0; video.duration = 100;
+    const env = makeEnv({
+      video,
+      playerResponse: captionPR([ytTrack('en', '', 'English')]),
+      initialPrefs: { autoResume: true, autoPlayOnLoad: true },
+      initialResume: { abc123: { t: 42, at: Date.now() } },
+    });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    assert.strictEqual(video.currentTime, 42, 'resumed at the stored position');
+    assert.strictEqual(video.paused, false, 'autoplay on load started playback');
+    video.currentTime = 30;
+    (video.listeners.timeupdate || []).forEach((fn) => fn());
+    const savedMap = env.storageData.ytnf_resume;
+    assert.ok(savedMap && savedMap.abc123 && savedMap.abc123.t === 30,
+      'position banked to storage: ' + JSON.stringify(savedMap));
+    console.log('PASS 67 auto-resume: stored position wins, autoplay on load, saves back');
+  }
+
+  // 68. Auto-resume (v2.19): when YouTube's own restored
+  // position is AHEAD of ours, theirs stands; with Autoplay on
+  // Load off, a loaded video stays paused.
+  {
+    const video = makeVideo();
+    video.paused = true;
+    video.currentTime = 80; video.duration = 100; // YouTube restored to 80
+    const env = makeEnv({
+      video,
+      playerResponse: captionPR([ytTrack('en', '', 'English')]),
+      initialPrefs: { autoResume: true, autoPlayOnLoad: false },
+      initialResume: { abc123: { t: 42, at: Date.now() } },
+    });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    assert.strictEqual(video.currentTime, 80, 'YouTube position ahead — kept');
+    assert.strictEqual(video.paused, true, 'autoplay off: stays paused');
+    console.log('PASS 68 auto-resume: YouTube-ahead kept; autoplay toggle respected');
+  }
+
+  console.log('ALL 66 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

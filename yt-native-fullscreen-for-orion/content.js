@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.18.0';
+  var VERSION = '2.19.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -126,6 +126,9 @@
     sponsorBlock: true, // v2.14 (B): built-in SponsorBlock segment skipping
     sbCats: null, // v2.14 (B): per-category switches; null = defaults (all true)
     autoSkipAds: true, // v2.14 (C): click YouTube's Skip button the moment it appears
+    autoResume: true, // v2.19 (Kurt): remember each video's position and resume on load
+    resumeMonths: 3, // v2.19 (Kurt): how long resume history is kept (months)
+    autoPlayOnLoad: true, // v2.19 (Kurt): videos start playing as soon as they load
   };
   var SB_CAT_LABELS = {
     sponsor: 'Sponsor', selfpromo: 'Self-promotion', interaction: 'Interaction reminder',
@@ -181,6 +184,50 @@
     } catch (e) {}
     try { localStorage.setItem('ytnf_prefs', JSON.stringify(PREFS)); } catch (e) {}
   }
+  function storageGetKey(key) {
+    return new Promise(function (resolve) {
+      function fb() {
+        try {
+          var raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) { return null; }
+      }
+      try {
+        if (typeof browser !== 'undefined' && browser.storage && browser.storage.local) {
+          browser.storage.local.get(key).then(function (st) {
+            resolve(st && st[key] ? st[key] : null);
+          }, function () { resolve(fb()); });
+          return;
+        }
+      } catch (e) {}
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.get(key, function (st) {
+            resolve(st && st[key] ? st[key] : fb());
+          });
+          return;
+        }
+      } catch (e) {}
+      resolve(fb());
+    });
+  }
+  function storageSetKey(key, val) {
+    try {
+      if (typeof browser !== 'undefined' && browser.storage && browser.storage.local) {
+        var o = {}; o[key] = val;
+        browser.storage.local.set(o);
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        var o2 = {}; o2[key] = val;
+        chrome.storage.local.set(o2);
+        return;
+      }
+    } catch (e) {}
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
   function loadPrefs() {
     if (prefsLoaded) return Promise.resolve();
     return storageGet().then(function (p) {
@@ -203,6 +250,9 @@
         if (typeof p.sponsorBlock === 'boolean') PREFS.sponsorBlock = p.sponsorBlock;
         if (p.sbCats && typeof p.sbCats === 'object') PREFS.sbCats = p.sbCats;
         if (typeof p.autoSkipAds === 'boolean') PREFS.autoSkipAds = p.autoSkipAds;
+        if (typeof p.autoResume === 'boolean') PREFS.autoResume = p.autoResume;
+        if ([1, 3, 6, 12].indexOf(p.resumeMonths) !== -1) PREFS.resumeMonths = p.resumeMonths;
+        if (typeof p.autoPlayOnLoad === 'boolean') PREFS.autoPlayOnLoad = p.autoPlayOnLoad;
       }
       prefsLoaded = true;
       armSleepTimer();
@@ -1222,8 +1272,18 @@
     v.addEventListener('timeupdate', updateTransport);
     v.addEventListener('play', function () {
       updateTransport(); AUI.lastActivity = Date.now(); scheduleHide();
+      if (LB.id && CAP.videoId === LB.id) LB.sawPlay = true;
     });
-    v.addEventListener('pause', function () { updateTransport(); showUI(); });
+    v.addEventListener('pause', function () {
+      updateTransport(); showUI();
+      // A pause the user asked for shortly after load (and after
+      // playback actually started) cancels autoplay-on-load retries.
+      if (LB.id && CAP.videoId === LB.id && LB.sawPlay &&
+          Date.now() - LB.at > 250 && Date.now() - LB.at < 6000) LB.userPaused = true;
+      resumeSaveNow();
+    });
+    v.addEventListener('timeupdate', function () { resumeTickSave(); });
+    v.addEventListener('loadedmetadata', function () { applyLoadBehaviors(); });
     v.addEventListener('loadedmetadata', updateTransport);
     v.addEventListener('loadedmetadata', function () { renderChapterTicks(); });
     v.addEventListener('timeupdate', function () { checkSponsorBlock(v); });
@@ -1281,6 +1341,12 @@
     if (AUI.panelOpen) closePanel();
     AUI.page = 'main';
     AUI.endedAt = 0;
+    // NOTE: load behaviors (auto-resume / autoplay) deliberately
+    // do NOT run here — adoptVideo is called at the head of every
+    // transport action, and firing play()/seek from inside a
+    // user gesture would flip the state the gesture then reads.
+    // They run on the load signals instead: the player response
+    // and loadedmetadata.
     updateTransport();
     scheduleHide();
     log('adopted live video element');
@@ -1336,6 +1402,7 @@
 
   function onVideoEnded() {
     AUI.endedAt = Date.now();
+    resumeClear(CAP.videoId);
     if (PREFS.sleepMinutes === -1) {
       PREFS.sleepMinutes = 0;
       savePrefs();
@@ -1351,6 +1418,131 @@
     }
     // Autoplay on: YouTube's own queue / Up Next proceeds.
   }
+
+  /* ---- v2.19 (Kurt): auto-resume + autoplay on load ----
+   * Positions are remembered per video for a configurable
+   * history window (3 months by default). When a video loads:
+   * if YouTube's own restored position is BEHIND ours, we seek
+   * to ours; if YouTube got further, theirs stands. A video
+   * watched to the end is forgotten, so it starts from the
+   * top next time. Separately, playback starts on its own as
+   * soon as the video loads (Autoplay on Load) — a deliberate
+   * pause right after load is respected and stops the retries. */
+  var RESUME = { map: {}, loaded: false, loading: false, lastSaveAt: 0 };
+  var LB = { id: null, at: 0, resumed: false, sawPlay: false, userPaused: false, retries: false };
+  function resumeCutoff() {
+    return Date.now() - (PREFS.resumeMonths || 3) * 30 * 24 * 3600 * 1000;
+  }
+  function resumePrune() {
+    var cut = resumeCutoff();
+    Object.keys(RESUME.map).forEach(function (id) {
+      var e = RESUME.map[id];
+      if (!e || typeof e.t !== 'number' || !e.at || e.at < cut) delete RESUME.map[id];
+    });
+    var ids = Object.keys(RESUME.map);
+    if (ids.length > 300) {
+      ids.sort(function (a, b) { return (RESUME.map[a].at || 0) - (RESUME.map[b].at || 0); });
+      ids.slice(0, ids.length - 300).forEach(function (id) { delete RESUME.map[id]; });
+    }
+  }
+  function resumePersist() {
+    resumePrune();
+    storageSetKey('ytnf_resume', RESUME.map);
+  }
+  function resumeEnsureLoaded() {
+    if (RESUME.loaded || RESUME.loading) return;
+    RESUME.loading = true;
+    storageGetKey('ytnf_resume').then(function (m) {
+      RESUME.loading = false;
+      RESUME.loaded = true;
+      if (m && typeof m === 'object') RESUME.map = m;
+      resumePrune();
+      applyLoadBehaviors();
+    });
+  }
+  function resumeSaveNow() {
+    if (!PREFS.autoResume || !RESUME.loaded) return;
+    var id = CAP.videoId;
+    var v = CAP.video;
+    if (!id || !v) return;
+    var d = 0, t = 0;
+    try { d = v.duration; t = v.currentTime || 0; } catch (e) {}
+    if (!isFinite(d) || d <= 0) return; // live / unknown length
+    if (v.ended || t >= d - 10) {
+      if (RESUME.map[id]) { delete RESUME.map[id]; resumePersist(); }
+      return;
+    }
+    if (t < 5) return;
+    var prev = RESUME.map[id];
+    if (prev && Math.abs(prev.t - t) < 1 && Date.now() - (prev.at || 0) < 4000) return;
+    RESUME.map[id] = { t: Math.floor(t), at: Date.now() };
+    resumePersist();
+  }
+  function resumeTickSave() {
+    var now = Date.now();
+    if (now - RESUME.lastSaveAt < 5000) return;
+    RESUME.lastSaveAt = now;
+    resumeSaveNow();
+  }
+  function resumeClear(id) {
+    if (id && RESUME.map[id]) { delete RESUME.map[id]; resumePersist(); }
+  }
+  function autoplayAttempt(v) {
+    try {
+      var p = v.play();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } catch (e) {}
+  }
+  function autoplayRetry(id) {
+    if (!PREFS.autoPlayOnLoad || LB.id !== id || LB.userPaused) return;
+    var v = syncVideo();
+    if (!v || !v.paused || v.ended || nearEnd(v)) return;
+    autoplayAttempt(v);
+    log('autoplay on load: retry for', id);
+  }
+  function applyLoadBehaviors() {
+    var id = CAP.videoId;
+    if (!id) return;
+    var v = syncVideo();
+    if (!v) return;
+    if (LB.id !== id) {
+      LB.id = id; LB.at = Date.now();
+      LB.resumed = false; LB.sawPlay = false; LB.userPaused = false; LB.retries = false;
+    }
+    if (PREFS.autoResume) {
+      if (!RESUME.loaded) resumeEnsureLoaded();
+      else if (!LB.resumed) {
+        var ent = RESUME.map[id];
+        var d = 0;
+        try { d = v.duration; } catch (e) {}
+        if (ent && isFinite(d) && d > 0) {
+          LB.resumed = true;
+          if (ent.t >= 10 && ent.t < d - 10) {
+            if ((v.currentTime || 0) < ent.t - 1) {
+              try { v.currentTime = ent.t; } catch (e) {}
+              showToast('Resumed at ' + fmtTime(ent.t), 2000);
+              log('auto-resume: seeked to', ent.t, 'for', id);
+            } else {
+              log('auto-resume: YouTube position is ahead of ours — keeping it');
+            }
+          }
+        }
+      }
+    }
+    if (PREFS.autoPlayOnLoad && !LB.userPaused) {
+      if (v.paused && !v.ended && !nearEnd(v)) {
+        autoplayAttempt(v);
+        log('autoplay on load:', id);
+      }
+      if (!LB.retries) {
+        LB.retries = true;
+        setTimeout(function () { autoplayRetry(id); }, 700);
+        setTimeout(function () { autoplayRetry(id); }, 2000);
+      }
+    }
+  }
+  try { window.__ytnfResume = function () { return RESUME.map; }; } catch (e) {}
+  try { window.__ytnfLoadBehaviors = applyLoadBehaviors; } catch (e) {}
 
   function wireEnded(v) {
     try {
@@ -1676,6 +1868,7 @@
     parseStoryboard(pr);
     renderChapterTicks();
     sbFetchFor(pr);
+    applyLoadBehaviors();
   }
   try { window.__ytnfMedia = function () { return MEDIA; }; } catch (e) {}
   try { window.__ytnfChapterAt = chapterAt; } catch (e) {}
@@ -1730,6 +1923,8 @@
         sponsorBlock: PREFS.sponsorBlock, autoSkipAds: PREFS.autoSkipAds,
         sleepMinutes: PREFS.sleepMinutes, queue: PREFS.queue.length,
         autoplayNext: PREFS.autoplayNext,
+        autoResume: PREFS.autoResume, resumeMonths: PREFS.resumeMonths,
+        autoPlayOnLoad: PREFS.autoPlayOnLoad,
       }));
     } catch (e) {}
     lines.push('--- log ---');
@@ -1843,6 +2038,21 @@
             : 'Autoplay off — playback stops at the end', 2200);
           renderPanel('main');
         },
+      }));
+      panel.appendChild(panelRow('Autoplay on Load', PREFS.autoPlayOnLoad ? 'On' : 'Off', {
+        pick: 'autoload', active: PREFS.autoPlayOnLoad,
+        onPick: function () {
+          PREFS.autoPlayOnLoad = !PREFS.autoPlayOnLoad;
+          savePrefs();
+          showToast(PREFS.autoPlayOnLoad
+            ? 'Autoplay on load on — videos start playing when they open'
+            : 'Autoplay on load off — press play yourself', 2200);
+          renderPanel('main');
+        },
+      }));
+      panel.appendChild(panelRow('Auto Resume',
+        PREFS.autoResume ? PREFS.resumeMonths + (PREFS.resumeMonths === 1 ? ' month' : ' months') : 'Off', {
+        page: 'resume', onPick: function () { resumeEnsureLoaded(); renderPanel('resume'); },
       }));
       panel.appendChild(panelRow('Liquid Glass UI', PREFS.liquidGlass ? 'On' : 'Off', {
         pick: 'liquid', active: PREFS.liquidGlass,
@@ -1964,6 +2174,44 @@
           },
         }));
       });
+    } else if (page === 'resume') {
+      panel.appendChild(panelHeader('Auto Resume', true));
+      panel.appendChild(panelRow('Resume Playback', PREFS.autoResume ? 'On' : 'Off', {
+        pick: 'resumeon', active: PREFS.autoResume,
+        onPick: function () {
+          PREFS.autoResume = !PREFS.autoResume;
+          savePrefs();
+          if (PREFS.autoResume) resumeEnsureLoaded();
+          showToast(PREFS.autoResume
+            ? 'Auto resume on — videos pick up where you left off'
+            : 'Auto resume off', 2200);
+          renderPanel('resume');
+        },
+      }));
+      panel.appendChild(panelDivider());
+      [1, 3, 6, 12].forEach(function (mo) {
+        panel.appendChild(panelRow('Keep History: ' + mo + (mo === 1 ? ' Month' : ' Months'), null, {
+          pick: 'resumemo:' + mo, active: PREFS.resumeMonths === mo,
+          onPick: function () {
+            PREFS.resumeMonths = mo;
+            savePrefs();
+            if (RESUME.loaded) resumePersist();
+            showToast('Resume history: ' + mo + (mo === 1 ? ' month' : ' months'), 1800);
+            renderPanel('resume');
+          },
+        }));
+      });
+      panel.appendChild(panelDivider());
+      var savedCount = Object.keys(RESUME.map).length;
+      panel.appendChild(panelRow('Clear Resume History', savedCount ? savedCount + ' saved' : null, {
+        pick: 'resumeclear',
+        onPick: function () {
+          RESUME.map = {};
+          resumePersist();
+          showToast('Resume history cleared', 1800);
+          renderPanel('resume');
+        },
+      }));
     } else if (page === 'sponsorblock') {
       panel.appendChild(panelHeader('SponsorBlock', true));
       panel.appendChild(panelRow('Skip Segments', PREFS.sponsorBlock ? 'On' : 'Off', {
@@ -3448,6 +3696,9 @@
     armSleepTimer();
     checkForUpdates(false);
     var vid = isWatchPage() ? currentVideoId() : null;
+    // Navigating away: bank the outgoing video's position first,
+    // while CAP.videoId / CAP.video still describe it.
+    if (vid && CAP.videoId && vid !== CAP.videoId) resumeSaveNow();
     // One navigation fires setupWatch up to three times (document +
     // window yt-navigate-finish, plus the href poll). If the overlay
     // already serves this video and the player is alive, a duplicate

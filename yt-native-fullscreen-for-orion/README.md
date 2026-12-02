@@ -207,7 +207,7 @@ Notes / trade-offs:
 
 ## Install in Orion (iPhone / iPad)
 
-1. Download `yt-native-fullscreen-orion-2.18.0.zip` to your iPhone
+1. Download `yt-native-fullscreen-orion-2.19.0.zip` to your iPhone
    (Files → Downloads). **Don't unzip it.** The `.xpi` is the same
    package. If you installed v1.0/v1.1, remove that version first.
 2. Orion: **Settings → Extensions** → turn **Firefox extensions** on.
@@ -220,7 +220,7 @@ Notes / trade-offs:
    **Settings → Accessibility → Subtitles & Captioning →
    Closed Captions + SDH** is on.
 
-## On-device checks for v2.18.0
+## On-device checks for v2.19.0
 
 1. Open a video and tap it: the centre cluster appears (↺10,
    play/pause, 10↻) plus the glass bottom bar. Tap again to
@@ -262,7 +262,16 @@ Notes / trade-offs:
     video the centre pause button, ±10s skips and scrubber must
     all work immediately, the times must belong to the new video,
     and pausing must keep the UI up.
-11. **v2.18 checks**: let a video play to the very end (in
+11. **v2.19 checks**: watch part of a video, leave, and open
+    it again — a "Resumed at M:SS" toast should appear and
+    playback should start on its own at that position. If
+    YouTube itself restores you further than the extension
+    had saved, YouTube's position stands. Finish a video and
+    reopen it: it should start from the top. Settings →
+    Auto Resume opens the history controls (on/off, keep
+    1/3/6/12 months, clear history); Autoplay on Load is its
+    own toggle on the main Settings page.
+12. **v2.18 checks**: let a video play to the very end (in
     native fullscreen and inline) — it must stay ended, or
     YouTube's queue / Up Next must advance; it must never
     restart the same video. Exiting fullscreen or PiP
@@ -270,10 +279,10 @@ Notes / trade-offs:
     browser with a mouse: hovering the player raises the
     overlay and every button (play/pause, skips, scrub,
     settings, pills) clicks and works.
-12. **v2.17 checks**: in light mode, the Queue box and the
+13. **v2.17 checks**: in light mode, the Queue box and the
     title/description card should be light with readable dark
     text; dark mode should look exactly as it did in v2.16.
-13. **v2.16 checks**: drag a queue row — it should land and
+14. **v2.16 checks**: drag a queue row — it should land and
     STAY (no hovering, no tap needed); with Liquid Glass on,
     the Queue box should look like the player's glass; open a
     queue row's ⋮ menu — glass; toasts fade in and out.

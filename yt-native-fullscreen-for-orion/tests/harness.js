@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.1');
+    assert.strictEqual(mf.version, '2.20.2');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.1'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.2'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2223,5 +2223,50 @@ const okFetch = (env) => (u) => {
     console.log('PASS 73 touch drag moves + claims + snaps');
   }
 
-  console.log('ALL 71 TESTS PASS');
+  // 74. v2.20.2: YouTube's miniplayer shell is hidden for the
+  // float's whole life and unhidden again at teardown.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    assert.strictEqual(F.state().active, true, 'floating');
+    assert.ok(env.injected.some((t) => String(t).includes('ytd-miniplayer') && String(t).includes('display:none')),
+      'dock-hiding style injected');
+    assert.ok(F.state().dockStyle, 'style element tracked');
+    const styleEl = F.state().dockStyle;
+    F.exit(false);
+    assert.strictEqual(F.state().dockStyle, null, 'style released at teardown');
+    assert.strictEqual(styleEl.removed, true, 'style element removed');
+    console.log('PASS 74 YouTube miniplayer shell hidden while floating');
+  }
+
+  // 75. v2.20.2: a viewport resize (rotation / split view)
+  // re-clamps the window into the new viewport — it must
+  // never be stranded off-screen.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    const st = F.state();
+    assert.strictEqual(st.x, 1024 - 380 - 16, 'starts bottom-right of 1024px viewport');
+    env.sandbox.document.documentElement.clientWidth = 500;
+    env.sandbox.document.documentElement.clientHeight = 800;
+    (env.listeners['win:resize'] || []).forEach((fn) => fn({}));
+    assert.ok(st.x + st.w <= 500 - 8, 'window pulled back inside the 500px viewport: x=' + st.x);
+    assert.ok(st.x >= 8, 'window not pushed off the left edge');
+    F.exit(false);
+    console.log('PASS 75 viewport resize re-clamps the window on-screen');
+  }
+
+  console.log('ALL 73 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

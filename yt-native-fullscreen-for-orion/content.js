@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.1';
+  var VERSION = '2.20.2';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -1016,6 +1016,7 @@
     pointers: {}, drag: null, pinch: null, resize: null,
     lastTapAt: 0, lastTapX: 0, lastTapY: 0, docWired: false,
     miniEngaged: false, // v2.20.1: YouTube's miniplayer is on under us
+    dockStyle: null,    // v2.20.2: <style> hiding YouTube's miniplayer shell
   };
   var FLOAT_SIZES = [280, 420, 640];
 
@@ -1352,6 +1353,7 @@
   function floatTeardown() {
     FLOAT.active = false;
     FLOAT.miniEngaged = false;
+    floatSetDockHidden(false);
     FLOAT.drag = null; FLOAT.pinch = null; FLOAT.resize = null;
     FLOAT.pointers = {};
     if (FLOAT.wrap) { try { FLOAT.wrap.remove(); } catch (e) {} }
@@ -1383,11 +1385,30 @@
     setTimeout(kick, 350);
   }
 
+  function floatSetDockHidden(on) {
+    // v2.20.2: YouTube's own miniplayer shell (bar, title, its
+    // buttons) stays rendered behind our window while we hold
+    // its player — hide the whole host for the float's life.
+    if (on) {
+      if (FLOAT.dockStyle) return;
+      var st = document.createElement('style');
+      st.id = 'ytnf-float-css';
+      st.textContent = 'ytd-miniplayer{display:none!important;}';
+      var host = document.head || document.documentElement;
+      if (host && host.appendChild) host.appendChild(st);
+      FLOAT.dockStyle = st;
+    } else if (FLOAT.dockStyle) {
+      try { FLOAT.dockStyle.remove(); } catch (e) {}
+      FLOAT.dockStyle = null;
+    }
+  }
+
   function floatSeatNow() {
     var player = findPlayer();
     if (!player || !FLOAT.wrap) return;
     floatSeatPlayer(player);
     FLOAT.active = true;
+    floatSetDockHidden(true);
     floatApply(false);
     floatKeeperStart();
     refreshLayout();
@@ -1402,6 +1423,10 @@
     // on miniplayer navigation). Custody is re-taken quietly.
     setInterval(function () {
       if (!FLOAT.active || !FLOAT.player || !FLOAT.wrap) return;
+      var wparent = FLOAT.wrap.parentNode || FLOAT.wrap._parent;
+      if (!wparent && document.body) {
+        try { document.body.appendChild(FLOAT.wrap); } catch (e) {}
+      }
       var parent = FLOAT.player.parentNode || FLOAT.player._parent;
       if (parent !== FLOAT.wrap) {
         try {
@@ -1410,7 +1435,23 @@
           log('floating player custody re-taken');
         } catch (e) {}
       }
-    }, 750);
+    }, 300);
+    // v2.20.2: a page/window resize (rotation, split view)
+    // must never strand the window off-screen — re-clamp it
+    // into the new viewport.
+    function onViewportResize() {
+      if (!FLOAT.active) return;
+      floatClampGeom();
+      floatApply(false);
+      floatGeomSave();
+    }
+    try { window.addEventListener('resize', onViewportResize); } catch (e) {}
+    try { window.addEventListener('orientationchange', onViewportResize); } catch (e) {}
+    try {
+      if (window.visualViewport && window.visualViewport.addEventListener) {
+        window.visualViewport.addEventListener('resize', onViewportResize);
+      }
+    } catch (e) {}
   }
 
   function enterFloat() {
@@ -1442,6 +1483,7 @@
       FLOAT.miniEngaged = true;
     }
     if (!FLOAT.miniEngaged) { floatSeatNow(); return; }
+    floatSetDockHidden(true); // the dock never flashes on its own
     // Wait briefly for YouTube to dock the player into its
     // miniplayer, then take custody; if the dock never
     // happens, seat from the watch page as v2.20.0 did.

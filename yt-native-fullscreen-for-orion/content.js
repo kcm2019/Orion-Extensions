@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.3';
+  var VERSION = '2.20.4';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -1017,6 +1017,9 @@
     lastTapAt: 0, lastTapX: 0, lastTapY: 0, docWired: false,
     miniEngaged: false, // v2.20.1: YouTube's miniplayer is on under us
     dockStyle: null,    // v2.20.2: <style> hiding YouTube's miniplayer shell
+    corner: 'br',       // v2.20.4: the corner the window is snapped to
+    touchIds: {},       // v2.20.4: touches registered by the touch path
+    shadowTouches: {},  // v2.20.4: touches already covered by pointer events
   };
   var FLOAT_SIZES = [280, 420, 640];
 
@@ -1056,37 +1059,57 @@
     };
     savePrefs();
   }
+  function floatSeatToCorner(animate) {
+    // Place the window exactly in its current corner (v2.20.4:
+    // the window lives in corners — drags snap to the closest
+    // one and resizes stay anchored to it).
+    var vp = floatViewport();
+    var m = 12, w = FLOAT.w, h = floatH();
+    var c = FLOAT.corner || 'br';
+    FLOAT.x = (c === 'tr' || c === 'br') ? vp.w - w - m : m;
+    FLOAT.y = (c === 'bl' || c === 'br') ? vp.h - h - m : m;
+    floatApply(animate);
+  }
+  function floatAnchorAfterResize(oldW, oldH) {
+    // Keep the snapped corner fixed while the size changes:
+    // growing from bottom-right extends up-left, never
+    // drifting the window off its corner.
+    var c = FLOAT.corner || 'br';
+    if (c === 'tr' || c === 'br') FLOAT.x += oldW - FLOAT.w;
+    if (c === 'bl' || c === 'br') FLOAT.y += oldH - floatH();
+    floatClampGeom();
+  }
   function floatSnap() {
     // A: settle into the nearest corner, iOS-PiP style.
     var vp = floatViewport();
     var m = 12, w = FLOAT.w, h = floatH();
+    var names = ['tl', 'tr', 'bl', 'br'];
     var corners = [
       [m, m], [vp.w - w - m, m],
       [m, vp.h - h - m], [vp.w - w - m, vp.h - h - m],
     ];
-    var best = corners[0], bd = Infinity;
-    corners.forEach(function (c) {
+    var best = 0, bd = Infinity;
+    corners.forEach(function (c, i) {
       var d = Math.pow(c[0] - FLOAT.x, 2) + Math.pow(c[1] - FLOAT.y, 2);
-      if (d < bd) { bd = d; best = c; }
+      if (d < bd) { bd = d; best = i; }
     });
-    FLOAT.x = best[0]; FLOAT.y = best[1];
-    floatApply(true);
+    FLOAT.corner = names[best];
+    floatSeatToCorner(true);
     floatGeomSave();
   }
   function floatCycleSize() {
-    // C: next preset up, wrapping to the smallest.
+    // C: next preset up, wrapping to the smallest — anchored
+    // to the current corner like every other resize (v2.20.4).
     var vp = floatViewport();
     var maxW = Math.max(240, Math.floor(vp.w * 0.92));
-    var cx = FLOAT.x + FLOAT.w / 2, cy = FLOAT.y + floatH() / 2;
+    var oldW = FLOAT.w, oldH = floatH();
     var next = FLOAT_SIZES[0];
     for (var i = 0; i < FLOAT_SIZES.length; i++) {
       if (FLOAT_SIZES[i] > FLOAT.w + 4) { next = FLOAT_SIZES[i]; break; }
     }
     FLOAT.w = Math.min(next, maxW);
-    FLOAT.x = cx - FLOAT.w / 2;
-    FLOAT.y = cy - floatH() / 2;
-    floatClampGeom();
-    floatApply(true);
+    floatAnchorAfterResize(oldW, oldH);
+    floatSeatToCorner(true);
     floatGeomSave();
   }
 
@@ -1109,6 +1132,42 @@
     return b;
   }
 
+  function floatGrip(which) {
+    var grip = document.createElement('div');
+    grip.dataset.floatGrip = which;
+    grip.setAttribute('aria-label', 'Resize player');
+    var pos = which === 'tl'
+      ? 'left:0;top:0;align-items:flex-start;justify-content:flex-start;'
+      : 'right:0;bottom:0;align-items:flex-end;justify-content:flex-end;';
+    var flip = which === 'tl' ? 'transform:scale(-1,-1);' : '';
+    grip.style.cssText =
+      'position:absolute;' + pos + 'width:48px;height:48px;z-index:6;cursor:nwse-resize;' +
+      'display:flex;padding:7px;color:rgba(255,255,255,.85);';
+    grip.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="' + flip + '"><path d="M4 20L20 4M10 20l10-10"/></svg>';
+    grip.addEventListener('pointerdown', function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      FLOAT.resize = {
+        id: e.pointerId != null ? e.pointerId : 'mouse',
+        sx: e.clientX, sy: e.clientY, w0: FLOAT.w, corner: which, at: Date.now(),
+      };
+    });
+    grip.addEventListener('touchstart', function (e) {
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
+      // If the pointer path just claimed this same press, the
+      // touch is its shadow — don't register twice.
+      if (FLOAT.resize && Date.now() - FLOAT.resize.at < 300) return;
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      FLOAT.resize = {
+        id: 't' + t.identifier, sx: t.clientX, sy: t.clientY,
+        w0: FLOAT.w, corner: which, at: Date.now(),
+      };
+    }, { passive: false });
+    return grip;
+  }
+
   function floatBuildWrap() {
     var wrap = document.createElement('div');
     wrap.id = 'ytnf-float';
@@ -1126,29 +1185,8 @@
     bar.appendChild(floatBtn('close',
       '<path d="M6 6l12 12M18 6L6 18"/>'));
     wrap.appendChild(bar);
-    var grip = document.createElement('div');
-    grip.dataset.floatGrip = '1';
-    grip.setAttribute('aria-label', 'Resize player');
-    grip.style.cssText =
-      'position:absolute;right:0;bottom:0;width:48px;height:48px;z-index:6;cursor:nwse-resize;' +
-      'display:flex;align-items:flex-end;justify-content:flex-end;padding:7px;color:rgba(255,255,255,.85);';
-    grip.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 20L20 4M10 20l10-10"/></svg>';
-    grip.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch') return;
-      e.stopPropagation();
-      e.preventDefault();
-      FLOAT.resize = {
-        id: e.pointerId, sx: e.clientX, sy: e.clientY, w0: FLOAT.w,
-      };
-    });
-    grip.addEventListener('touchstart', function (e) {
-      e.stopPropagation();
-      if (e.cancelable) e.preventDefault();
-      var t = e.changedTouches && e.changedTouches[0];
-      if (!t) return;
-      FLOAT.resize = { id: 't' + t.identifier, sx: t.clientX, sy: t.clientY, w0: FLOAT.w };
-    }, { passive: false });
-    wrap.appendChild(grip);
+    wrap.appendChild(floatGrip('br'));
+    wrap.appendChild(floatGrip('tl')); // v2.20.4: upper-left too (Kurt)
     // Capture phase (v2.20.3): YouTube's own player handlers
     // sit between the video and this wrap in the bubble path
     // and swallow pointer/touch starts, which starved every
@@ -1159,15 +1197,15 @@
     return wrap;
   }
 
-  /* Gesture core, shared by mouse (pointer events) and touch
-   * (touch events). v2.20.1: on-device, iOS WebKit's pointer
-   * stream over the video never delivered a usable drag/pinch
-   * — the gestures fell through to the page (scroll) and to
-   * YouTube (double-tap fullscreen). Touch gets its own path
-   * with preventDefault once a gesture engages; pointer events
-   * now serve mouse/pen only. Touch ids are prefixed 't'. */
+  /* Gesture core, shared by every input family. Pointer
+   * events (any pointerType, capture phase) are primary; the
+   * touch path is a deduped fallback for gestures that arrive
+   * only as touch events (touch ids are prefixed 't', and a
+   * touch already covered by a pointer registration becomes a
+   * shadow that only helps claim the gesture). */
   function floatPointDown(id, x, y) {
     FLOAT.pointers[id] = { x: x, y: y };
+    log('float point down:', id, Math.round(x) + ',' + Math.round(y));
     var ids = Object.keys(FLOAT.pointers);
     if (ids.length === 2) {
       // B: second finger down — pinch takes over from the drag.
@@ -1192,8 +1230,10 @@
       var dx = x - FLOAT.resize.sx;
       var dy = y - FLOAT.resize.sy;
       var dw = Math.abs(dx) >= Math.abs(dy) ? dx : dy * 16 / 9;
+      if (FLOAT.resize.corner === 'tl') dw = -dw; // top-left grip grows leftward
+      var oldW = FLOAT.w, oldH = floatH();
       FLOAT.w = FLOAT.resize.w0 + dw;
-      floatClampGeom();
+      floatAnchorAfterResize(oldW, oldH);
       floatApply(false);
       return true;
     }
@@ -1204,11 +1244,9 @@
       if (ids.length >= 2) {
         var a = FLOAT.pointers[ids[0]], b = FLOAT.pointers[ids[1]];
         var d = Math.max(20, Math.hypot(b.x - a.x, b.y - a.y));
+        var pOldW = FLOAT.w, pOldH = floatH();
         FLOAT.w = FLOAT.pinch.w0 * d / FLOAT.pinch.d0;
-        floatClampGeom();
-        FLOAT.x = FLOAT.pinch.cx - FLOAT.w / 2;
-        FLOAT.y = FLOAT.pinch.cy - floatH() / 2;
-        floatClampGeom();
+        floatAnchorAfterResize(pOldW, pOldH);
         floatApply(false);
       }
       return true;
@@ -1216,7 +1254,10 @@
     if (FLOAT.drag && FLOAT.drag.id === id) {
       var mx = x - FLOAT.drag.sx;
       var my = y - FLOAT.drag.sy;
-      if (!FLOAT.drag.moved && Math.hypot(mx, my) > 8) FLOAT.drag.moved = true;
+      if (!FLOAT.drag.moved && Math.hypot(mx, my) > 8) {
+        FLOAT.drag.moved = true;
+        log('float drag engaged:', id);
+      }
       if (FLOAT.drag.moved) {
         FLOAT.x = FLOAT.drag.x0 + mx;
         FLOAT.y = FLOAT.drag.y0 + my;
@@ -1230,6 +1271,7 @@
   function floatPointUp(id, x, y) {
     if (FLOAT.resize && FLOAT.resize.id === id) {
       FLOAT.resize = null;
+      floatSeatToCorner(true); // settle exactly into the corner
       floatGeomSave();
       return;
     }
@@ -1238,6 +1280,7 @@
     if (FLOAT.pinch && Object.keys(FLOAT.pointers).length < 2) {
       FLOAT.pinch = null;
       AUI.swallowNextClick = true;
+      floatSeatToCorner(true);
       floatGeomSave();
     }
     if (wasDrag) {
@@ -1263,9 +1306,13 @@
 
   function floatPointerDown(e) {
     if (!FLOAT.active || !e) return;
-    if (e.pointerType === 'touch') return; // touch path owns it
+    // v2.20.4: touch pointer events are accepted too — on
+    // Orion a desktop-site touch may arrive ONLY as pointer
+    // events (the v2.20.1–3 split starved exactly those). The
+    // touch path below dedupes against this one.
     var t = e.target;
-    if (t && t.closest && (t.closest('[data-float-btn]') || t.closest('[data-float-grip]'))) return;
+    if (t && t.closest && (t.closest('[data-float-btn]') || t.closest('[data-float-grip]') ||
+      t.closest('[data-act]') || t.closest('.ytnf-panel'))) return;
     floatPointDown(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
   }
 
@@ -1273,7 +1320,7 @@
     if (FLOAT.docWired) return;
     FLOAT.docWired = true;
     document.addEventListener('pointermove', function (e) {
-      if (!FLOAT.active || !e || e.pointerType === 'touch') return;
+      if (!FLOAT.active || !e) return;
       if (floatPointMove(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY)) {
         // Engaged: claim the gesture so YouTube never sees it.
         e.preventDefault();
@@ -1281,7 +1328,7 @@
       }
     }, true);
     function up(e) {
-      if (!FLOAT.active || !e || e.pointerType === 'touch') return;
+      if (!FLOAT.active || !e) return;
       floatPointUp(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
     }
     document.addEventListener('pointerup', up, true);
@@ -1289,14 +1336,29 @@
   }
 
   function floatWireTouch(wrap) {
+    // The touch path is the fallback for browsers that deliver
+    // a gesture ONLY as touch events. When pointer events
+    // already registered the same finger (WebKit fires both),
+    // the touch is a "shadow": it never re-registers, it only
+    // helps claim the gesture (preventDefault) once engaged.
     wrap.addEventListener('touchstart', function (e) {
       if (!FLOAT.active || !e.changedTouches) return;
       var t0 = e.target;
       if (t0 && t0.closest && (t0.closest('[data-float-btn]') ||
-        t0.closest('[data-float-grip]') || t0.closest('#ytnf-apple'))) return;
+        t0.closest('[data-float-grip]') || t0.closest('[data-act]') ||
+        t0.closest('.ytnf-panel'))) return;
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
-        floatPointDown('t' + t.identifier, t.clientX, t.clientY);
+        var covered = false;
+        for (var pid in FLOAT.pointers) {
+          var p = FLOAT.pointers[pid];
+          if (Math.hypot(p.x - t.clientX, p.y - t.clientY) < 12) { covered = true; break; }
+        }
+        if (covered) FLOAT.shadowTouches[t.identifier] = true;
+        else {
+          FLOAT.touchIds[t.identifier] = true;
+          floatPointDown('t' + t.identifier, t.clientX, t.clientY);
+        }
       }
     }, { passive: true, capture: true });
     wrap.addEventListener('touchmove', function (e) {
@@ -1304,7 +1366,12 @@
       var engaged = false;
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
-        if (floatPointMove('t' + t.identifier, t.clientX, t.clientY)) engaged = true;
+        if (FLOAT.touchIds[t.identifier]) {
+          if (floatPointMove('t' + t.identifier, t.clientX, t.clientY)) engaged = true;
+        }
+      }
+      if (!engaged && (FLOAT.drag && FLOAT.drag.moved || FLOAT.pinch || FLOAT.resize)) {
+        engaged = true; // a shadow touch riding an engaged gesture
       }
       // Claim the gesture: the page must not scroll and
       // YouTube must not see a seek or a double-tap.
@@ -1317,7 +1384,11 @@
       if (!FLOAT.active || !e.changedTouches) return;
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
-        floatPointUp('t' + t.identifier, t.clientX, t.clientY);
+        if (FLOAT.touchIds[t.identifier]) {
+          delete FLOAT.touchIds[t.identifier];
+          floatPointUp('t' + t.identifier, t.clientX, t.clientY);
+        }
+        delete FLOAT.shadowTouches[t.identifier];
       }
     }
     wrap.addEventListener('touchend', tend, true);
@@ -1497,6 +1568,7 @@
     FLOAT.x = (g && typeof g.x === 'number') ? g.x : vp.w - FLOAT.w - 16;
     FLOAT.y = (g && typeof g.y === 'number') ? g.y : vp.h - floatH() - 16;
     floatClampGeom();
+    FLOAT.corner = 'br';
     FLOAT.wrap = floatBuildWrap();
     document.body.appendChild(FLOAT.wrap);
     floatWireDoc();

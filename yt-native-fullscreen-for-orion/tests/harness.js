@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.3');
+    assert.strictEqual(mf.version, '2.20.4');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.3'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.4'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2112,19 +2112,23 @@ const okFetch = (env) => (u) => {
     assert.strictEqual(st.x, 1024 - 380 - 12, 'snapped to bottom-right corner x');
     assert.strictEqual(st.y, 768 - 380 * 9 / 16 - 12, 'snapped to bottom-right corner y');
     assert.strictEqual(env.storageData.ytnf_prefs.floatGeom.w, 380, 'geometry persisted (D)');
-    // Grip resize: +60px drag widens to 440.
-    const grip = wrap.children.find((c) => c.dataset && c.dataset.floatGrip);
-    assert.ok(grip, 'resize grip present');
+    // Grip resize: +60px drag widens to 440, anchored to the
+    // bottom-right corner (v2.20.4): the right edge stays put.
+    const grip = wrap.children.find((c) => c.dataset && c.dataset.floatGrip === 'br');
+    assert.ok(grip, 'bottom-right resize grip present');
     (grip._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 7, 1000, 700, grip)));
     fireDoc('pointermove', pe('pointermove', 7, 1060, 700, grip));
     assert.strictEqual(st.w, 440, 'grip drag resizes');
+    assert.strictEqual(st.x, 572, 'resize anchored to the corner: right edge fixed');
     fireDoc('pointerup', pe('pointerup', 7, 1060, 700, grip));
+    assert.strictEqual(st.x, 1024 - 440 - 12, 'resize release re-seats exactly in the corner');
     assert.strictEqual(env.storageData.ytnf_prefs.floatGeom.w, 440, 'resized geometry persisted');
     // Pinch: two pointers, distance 100 -> 200 doubles the width.
     (wrap._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 1, 500, 400)));
     (wrap._ls.pointerdown || []).forEach((fn) => fn(pe('pointerdown', 2, 600, 400)));
     fireDoc('pointermove', pe('pointermove', 2, 700, 400));
     assert.strictEqual(st.w, 880, 'pinch doubles the width');
+    assert.strictEqual(st.x, 132, 'pinch anchored to the corner too');
     fireDoc('pointerup', pe('pointerup', 2, 700, 400));
     fireDoc('pointerup', pe('pointerup', 1, 500, 400));
     F.exit(false);
@@ -2293,5 +2297,64 @@ const okFetch = (env) => (u) => {
     console.log('PASS 76 float CSS: video fills, YouTube chrome hidden');
   }
 
-  console.log('ALL 74 TESTS PASS');
+  // 78. v2.20.4: a drag delivered ONLY as pointer events with
+  // pointerType 'touch' (Orion desktop-site behaviour) moves
+  // the window and snaps to the closest corner on release.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
+    const st = F.state();
+    const pe = (id, x, y) => ({
+      pointerId: id, pointerType: 'touch', clientX: x, clientY: y, target: wrap,
+      preventDefault() {}, stopPropagation() {},
+    });
+    (wrap._ls.pointerdown || []).forEach((fn) => fn(pe(5, 900, 700)));
+    (env.listeners.pointermove || []).forEach((fn) => fn(pe(5, 860, 660)));
+    assert.ok(st.x < 1024 - 380 - 16, 'touch-pointer drag moves the window');
+    (env.listeners.pointerup || []).forEach((fn) => fn(pe(5, 860, 660)));
+    assert.strictEqual(st.x, 1024 - 380 - 12, 'release snaps to the closest corner (br)');
+    assert.strictEqual(st.corner, 'br', 'corner tracked');
+    F.exit(false);
+    console.log('PASS 78 touch-pointer drag moves + snaps to corner');
+  }
+
+  // 79. v2.20.4: the upper-left grip resizes too (growing
+  // leftward), still anchored to the current corner, and the
+  // release re-seats the window exactly in that corner.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
+    const st = F.state();
+    const grip = wrap.children.find((c) => c.dataset && c.dataset.floatGrip === 'tl');
+    assert.ok(grip, 'upper-left grip present');
+    const pe = (id, x, y, target) => ({
+      pointerId: id, clientX: x, clientY: y, target: target || wrap,
+      preventDefault() {}, stopPropagation() {},
+    });
+    (grip._ls.pointerdown || []).forEach((fn) => fn(pe(9, 632, 540, grip)));
+    (env.listeners.pointermove || []).forEach((fn) => fn(pe(9, 572, 540, grip)));
+    assert.strictEqual(st.w, 440, 'TL grip drag left grows the window');
+    assert.strictEqual(st.x, 568, 'growth anchored to the br corner');
+    (env.listeners.pointerup || []).forEach((fn) => fn(pe(9, 572, 540, grip)));
+    assert.strictEqual(st.x, 1024 - 440 - 12, 'release re-seats in the corner');
+    assert.strictEqual(st.y, 768 - 440 * 9 / 16 - 12, 're-seated vertically too');
+    F.exit(false);
+    console.log('PASS 79 upper-left grip resizes, corner-anchored');
+  }
+
+  console.log('ALL 76 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

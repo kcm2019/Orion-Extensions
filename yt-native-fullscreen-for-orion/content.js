@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.0';
+  var VERSION = '2.20.1';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -329,9 +329,16 @@
   }, true);
 
   document.addEventListener('dblclick', function (e) {
-    // v2.20: while floating, double-tap belongs to the window
-    // (size cycling, pick C) — never native fullscreen.
-    if (FLOAT.active) return;
+    // While floating, double-tap belongs to the window (size
+    // cycling, pick C) — and the event must DIE here: in
+    // v2.20.0 it fell through to YouTube's own dblclick
+    // handler, which fullscreened the video mid-pinch.
+    if (FLOAT.active) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+      return;
+    }
     var t = e.target;
     if (!t || typeof t.closest !== 'function') return;
     if (!t.closest('#movie_player, .html5-video-player, ytd-player')) return;
@@ -1008,6 +1015,7 @@
     videoId: null, x: 0, y: 0, w: 380,
     pointers: {}, drag: null, pinch: null, resize: null,
     lastTapAt: 0, lastTapX: 0, lastTapY: 0, docWired: false,
+    miniEngaged: false, // v2.20.1: YouTube's miniplayer is on under us
   };
   var FLOAT_SIZES = [280, 420, 640];
 
@@ -1125,24 +1133,36 @@
       'display:flex;align-items:flex-end;justify-content:flex-end;padding:7px;color:rgba(255,255,255,.85);';
     grip.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 20L20 4M10 20l10-10"/></svg>';
     grip.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'touch') return;
       e.stopPropagation();
       e.preventDefault();
       FLOAT.resize = {
         id: e.pointerId, sx: e.clientX, sy: e.clientY, w0: FLOAT.w,
       };
     });
+    grip.addEventListener('touchstart', function (e) {
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!t) return;
+      FLOAT.resize = { id: 't' + t.identifier, sx: t.clientX, sy: t.clientY, w0: FLOAT.w };
+    }, { passive: false });
     wrap.appendChild(grip);
     wrap.addEventListener('pointerdown', floatPointerDown);
+    floatWireTouch(wrap);
     wrap.addEventListener('click', function () {}, false);
     return wrap;
   }
 
-  function floatPointerDown(e) {
-    if (!FLOAT.active || !e) return;
-    var t = e.target;
-    if (t && t.closest && (t.closest('[data-float-btn]') || t.closest('[data-float-grip]'))) return;
-    var id = e.pointerId != null ? e.pointerId : 'mouse';
-    FLOAT.pointers[id] = { x: e.clientX, y: e.clientY };
+  /* Gesture core, shared by mouse (pointer events) and touch
+   * (touch events). v2.20.1: on-device, iOS WebKit's pointer
+   * stream over the video never delivered a usable drag/pinch
+   * — the gestures fell through to the page (scroll) and to
+   * YouTube (double-tap fullscreen). Touch gets its own path
+   * with preventDefault once a gesture engages; pointer events
+   * now serve mouse/pen only. Touch ids are prefixed 't'. */
+  function floatPointDown(id, x, y) {
+    FLOAT.pointers[id] = { x: x, y: y };
     var ids = Object.keys(FLOAT.pointers);
     if (ids.length === 2) {
       // B: second finger down — pinch takes over from the drag.
@@ -1155,98 +1175,148 @@
       };
     } else if (ids.length === 1 && !FLOAT.resize) {
       FLOAT.drag = {
-        id: id, sx: e.clientX, sy: e.clientY,
+        id: id, sx: x, sy: y,
         x0: FLOAT.x, y0: FLOAT.y, moved: false, at: Date.now(),
       };
     }
+  }
+  function floatPointMove(id, x, y) {
+    // Returns true when the gesture is engaged (the caller
+    // should claim it — preventDefault on touchmove).
+    if (FLOAT.resize && FLOAT.resize.id === id) {
+      var dx = x - FLOAT.resize.sx;
+      var dy = y - FLOAT.resize.sy;
+      var dw = Math.abs(dx) >= Math.abs(dy) ? dx : dy * 16 / 9;
+      FLOAT.w = FLOAT.resize.w0 + dw;
+      floatClampGeom();
+      floatApply(false);
+      return true;
+    }
+    if (!(id in FLOAT.pointers)) return false;
+    FLOAT.pointers[id] = { x: x, y: y };
+    if (FLOAT.pinch) {
+      var ids = Object.keys(FLOAT.pointers);
+      if (ids.length >= 2) {
+        var a = FLOAT.pointers[ids[0]], b = FLOAT.pointers[ids[1]];
+        var d = Math.max(20, Math.hypot(b.x - a.x, b.y - a.y));
+        FLOAT.w = FLOAT.pinch.w0 * d / FLOAT.pinch.d0;
+        floatClampGeom();
+        FLOAT.x = FLOAT.pinch.cx - FLOAT.w / 2;
+        FLOAT.y = FLOAT.pinch.cy - floatH() / 2;
+        floatClampGeom();
+        floatApply(false);
+      }
+      return true;
+    }
+    if (FLOAT.drag && FLOAT.drag.id === id) {
+      var mx = x - FLOAT.drag.sx;
+      var my = y - FLOAT.drag.sy;
+      if (!FLOAT.drag.moved && Math.hypot(mx, my) > 8) FLOAT.drag.moved = true;
+      if (FLOAT.drag.moved) {
+        FLOAT.x = FLOAT.drag.x0 + mx;
+        FLOAT.y = FLOAT.drag.y0 + my;
+        floatClampGeom();
+        floatApply(false);
+        return true;
+      }
+    }
+    return false;
+  }
+  function floatPointUp(id, x, y) {
+    if (FLOAT.resize && FLOAT.resize.id === id) {
+      FLOAT.resize = null;
+      floatGeomSave();
+      return;
+    }
+    var wasDrag = FLOAT.drag && FLOAT.drag.id === id ? FLOAT.drag : null;
+    delete FLOAT.pointers[id];
+    if (FLOAT.pinch && Object.keys(FLOAT.pointers).length < 2) {
+      FLOAT.pinch = null;
+      AUI.swallowNextClick = true;
+      floatGeomSave();
+    }
+    if (wasDrag) {
+      FLOAT.drag = null;
+      if (wasDrag.moved) {
+        AUI.swallowNextClick = true; // the release click isn't a tap
+        floatSnap();
+      } else if (Date.now() - wasDrag.at < 350) {
+        // Tap on the window: a second quick tap cycles size (C).
+        var now = Date.now();
+        if (now - FLOAT.lastTapAt < 350 &&
+          Math.hypot(x - FLOAT.lastTapX, y - FLOAT.lastTapY) < 44) {
+          FLOAT.lastTapAt = 0;
+          AUI.swallowNextClick = true;
+          floatCycleSize();
+        } else {
+          FLOAT.lastTapAt = now;
+          FLOAT.lastTapX = x; FLOAT.lastTapY = y;
+        }
+      }
+    }
+  }
+
+  function floatPointerDown(e) {
+    if (!FLOAT.active || !e) return;
+    if (e.pointerType === 'touch') return; // touch path owns it
+    var t = e.target;
+    if (t && t.closest && (t.closest('[data-float-btn]') || t.closest('[data-float-grip]'))) return;
+    floatPointDown(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
   }
 
   function floatWireDoc() {
     if (FLOAT.docWired) return;
     FLOAT.docWired = true;
     document.addEventListener('pointermove', function (e) {
-      if (!FLOAT.active || !e) return;
-      var id = e.pointerId != null ? e.pointerId : 'mouse';
-      if (FLOAT.resize && FLOAT.resize.id === id) {
-        var dx = e.clientX - FLOAT.resize.sx;
-        var dy = e.clientY - FLOAT.resize.sy;
-        var dw = Math.abs(dx) >= Math.abs(dy) ? dx : dy * 16 / 9;
-        FLOAT.w = FLOAT.resize.w0 + dw;
-        floatClampGeom();
-        floatApply(false);
-        return;
-      }
-      if (!(id in FLOAT.pointers)) return;
-      FLOAT.pointers[id] = { x: e.clientX, y: e.clientY };
-      if (FLOAT.pinch) {
-        var ids = Object.keys(FLOAT.pointers);
-        if (ids.length >= 2) {
-          var a = FLOAT.pointers[ids[0]], b = FLOAT.pointers[ids[1]];
-          var d = Math.max(20, Math.hypot(b.x - a.x, b.y - a.y));
-          FLOAT.w = FLOAT.pinch.w0 * d / FLOAT.pinch.d0;
-          floatClampGeom();
-          FLOAT.x = FLOAT.pinch.cx - FLOAT.w / 2;
-          FLOAT.y = FLOAT.pinch.cy - floatH() / 2;
-          floatClampGeom();
-          floatApply(false);
-        }
-        return;
-      }
-      if (FLOAT.drag && FLOAT.drag.id === id) {
-        var mx = e.clientX - FLOAT.drag.sx;
-        var my = e.clientY - FLOAT.drag.sy;
-        if (!FLOAT.drag.moved && Math.hypot(mx, my) > 8) FLOAT.drag.moved = true;
-        if (FLOAT.drag.moved) {
-          FLOAT.x = FLOAT.drag.x0 + mx;
-          FLOAT.y = FLOAT.drag.y0 + my;
-          floatClampGeom();
-          floatApply(false);
-        }
-      }
+      if (!FLOAT.active || !e || e.pointerType === 'touch') return;
+      floatPointMove(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
     });
     function up(e) {
-      if (!FLOAT.active || !e) return;
-      var id = e.pointerId != null ? e.pointerId : 'mouse';
-      if (FLOAT.resize && FLOAT.resize.id === id) {
-        FLOAT.resize = null;
-        floatGeomSave();
-        return;
-      }
-      var wasDrag = FLOAT.drag && FLOAT.drag.id === id ? FLOAT.drag : null;
-      delete FLOAT.pointers[id];
-      if (FLOAT.pinch && Object.keys(FLOAT.pointers).length < 2) {
-        FLOAT.pinch = null;
-        AUI.swallowNextClick = true;
-        floatGeomSave();
-      }
-      if (wasDrag) {
-        FLOAT.drag = null;
-        if (wasDrag.moved) {
-          AUI.swallowNextClick = true; // the release click isn't a tap
-          floatSnap();
-        } else if (Date.now() - wasDrag.at < 350) {
-          // Tap on the window: a second quick tap cycles size (C).
-          var now = Date.now();
-          if (now - FLOAT.lastTapAt < 350 &&
-            Math.hypot(e.clientX - FLOAT.lastTapX, e.clientY - FLOAT.lastTapY) < 44) {
-            FLOAT.lastTapAt = 0;
-            AUI.swallowNextClick = true;
-            floatCycleSize();
-          } else {
-            FLOAT.lastTapAt = now;
-            FLOAT.lastTapX = e.clientX; FLOAT.lastTapY = e.clientY;
-          }
-        }
-      }
+      if (!FLOAT.active || !e || e.pointerType === 'touch') return;
+      floatPointUp(e.pointerId != null ? e.pointerId : 'mouse', e.clientX, e.clientY);
     }
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', up);
+  }
+
+  function floatWireTouch(wrap) {
+    wrap.addEventListener('touchstart', function (e) {
+      if (!FLOAT.active || !e.changedTouches) return;
+      var t0 = e.target;
+      if (t0 && t0.closest && (t0.closest('[data-float-btn]') ||
+        t0.closest('[data-float-grip]') || t0.closest('#ytnf-apple'))) return;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        floatPointDown('t' + t.identifier, t.clientX, t.clientY);
+      }
+    }, { passive: true });
+    wrap.addEventListener('touchmove', function (e) {
+      if (!FLOAT.active || !e.changedTouches) return;
+      var engaged = false;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (floatPointMove('t' + t.identifier, t.clientX, t.clientY)) engaged = true;
+      }
+      // Claim the gesture: the page must not scroll and
+      // YouTube must not see a seek or a double-tap.
+      if (engaged && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    function tend(e) {
+      if (!FLOAT.active || !e.changedTouches) return;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        floatPointUp('t' + t.identifier, t.clientX, t.clientY);
+      }
+    }
+    wrap.addEventListener('touchend', tend);
+    wrap.addEventListener('touchcancel', tend);
   }
 
   function floatFillPlayer(player) {
     var st = player.style;
     st.position = 'absolute'; st.left = '0'; st.top = '0';
     st.width = '100%'; st.height = '100%'; st.margin = '0';
+    st.touchAction = 'none';
   }
   function floatSeatPlayer(player) {
     // Park a placeholder in the player's current slot and move
@@ -1277,17 +1347,74 @@
     if (!restored && drop) { try { player.remove(); } catch (e) {} }
     if (ph) { try { ph.remove(); } catch (e) {} }
     FLOAT.ph = null;
+    return restored;
   }
   function floatTeardown() {
     FLOAT.active = false;
+    FLOAT.miniEngaged = false;
     FLOAT.drag = null; FLOAT.pinch = null; FLOAT.resize = null;
     FLOAT.pointers = {};
     if (FLOAT.wrap) { try { FLOAT.wrap.remove(); } catch (e) {} }
     FLOAT.wrap = null; FLOAT.player = null; FLOAT.videoId = null;
   }
 
+  function pressKeyI() {
+    // YouTube's miniplayer hotkey — fallback when the miniplayer
+    // button itself isn't in the DOM.
+    try {
+      var opts = { key: 'i', code: 'KeyI', keyCode: 73, which: 73, bubbles: true, cancelable: true };
+      var target = document.body || document;
+      ['keydown', 'keypress', 'keyup'].forEach(function (t) {
+        target.dispatchEvent(new KeyboardEvent(t, opts));
+      });
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function floatKickResize() {
+    // YouTube sizes its player from the page layout; after the
+    // element changes homes it needs a resize poke or it keeps
+    // the size of wherever it last lived (v2.20.0 on-device:
+    // expand came back still small).
+    function kick() {
+      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    }
+    kick();
+    setTimeout(kick, 350);
+  }
+
+  function floatSeatNow() {
+    var player = findPlayer();
+    if (!player || !FLOAT.wrap) return;
+    floatSeatPlayer(player);
+    FLOAT.active = true;
+    floatApply(false);
+    floatKeeperStart();
+    refreshLayout();
+    log('floating player on:', FLOAT.videoId, FLOAT.w + 'px');
+  }
+
+  var floatKeeperStarted = false;
+  function floatKeeperStart() {
+    if (floatKeeperStarted) return;
+    floatKeeperStarted = true;
+    // While floating, YouTube may re-dock its element (it does
+    // on miniplayer navigation). Custody is re-taken quietly.
+    setInterval(function () {
+      if (!FLOAT.active || !FLOAT.player || !FLOAT.wrap) return;
+      var parent = FLOAT.player.parentNode || FLOAT.player._parent;
+      if (parent !== FLOAT.wrap) {
+        try {
+          FLOAT.wrap.appendChild(FLOAT.player);
+          floatFillPlayer(FLOAT.player);
+          log('floating player custody re-taken');
+        } catch (e) {}
+      }
+    }, 750);
+  }
+
   function enterFloat() {
-    if (FLOAT.active) return;
+    if (FLOAT.active || FLOAT.wrap) return;
     if (!isWatchPage()) return;
     var player = findPlayer();
     var v = syncVideo();
@@ -1302,42 +1429,73 @@
     document.body.appendChild(FLOAT.wrap);
     floatWireDoc();
     FLOAT.videoId = CAP.videoId || currentVideoId();
-    floatSeatPlayer(player);
-    FLOAT.active = true;
-    floatApply(false);
-    refreshLayout();
-    log('floating player on:', FLOAT.videoId, FLOAT.w + 'px');
+    // v2.20.1: engage YouTube's OWN miniplayer first, so
+    // YouTube keeps the player alive while Kurt browses the
+    // rest of YouTube — the miniplayer contract. Our window
+    // then takes custody of the docked element and skins it.
+    FLOAT.miniEngaged = false;
+    if (clickYtDetect('.ytp-miniplayer-button')) {
+      FLOAT.miniEngaged = true;
+      beginProxySession();
+      clickYtButton(['.ytp-miniplayer-button']);
+    } else if (pressKeyI()) {
+      FLOAT.miniEngaged = true;
+    }
+    if (!FLOAT.miniEngaged) { floatSeatNow(); return; }
+    // Wait briefly for YouTube to dock the player into its
+    // miniplayer, then take custody; if the dock never
+    // happens, seat from the watch page as v2.20.0 did.
+    var tries = 0;
+    (function dockPoll() {
+      if (!FLOAT.wrap || FLOAT.active) return;
+      var p = findPlayer();
+      var par = p && (p.parentNode || p._parent);
+      var docked = !!(par && (par.tagName === 'YTD-MINIPLAYER' ||
+        (p.closest && p.closest('ytd-miniplayer'))));
+      if (docked || ++tries >= 12) { floatSeatNow(); return; }
+      setTimeout(dockPoll, 120);
+    })();
   }
 
   function exitFloat(stopPlayback) {
     if (!FLOAT.active) return;
     var v = CAP.video;
     if (stopPlayback && v) { try { v.pause(); } catch (e) {} }
-    var player = FLOAT.player;
-    // YouTube-default ✕ and Expand both give the element back to
-    // its slot when the slot still exists; when the page that
-    // owned it is gone the element is dropped with the window.
-    floatUnseatPlayer(player, true);
+    var restored = floatUnseatPlayer(FLOAT.player, true);
     floatTeardown();
+    if (restored) floatKickResize();
     refreshLayout();
     log('floating player off');
   }
   function expandFloat() {
     if (!FLOAT.active) return;
     var vid = FLOAT.videoId;
-    var phLive = FLOAT.ph && (FLOAT.ph.parentNode || FLOAT.ph._parent);
-    var onWatch = isWatchPage() && currentVideoId() === vid;
-    if (phLive || onWatch) { exitFloat(false); return; }
-    // The watch page is gone (browsed away): end the float and
-    // open the video's page.
+    var wasMini = FLOAT.miniEngaged;
     exitFloat(false);
-    if (vid) {
+    if (wasMini) {
+      // Hand the watch view back to YouTube: exiting its
+      // miniplayer navigates to the video at full size.
+      if (!clickYtButton(['.ytp-miniplayer-button'])) pressKeyI();
+      floatKickResize();
+    } else if (vid && (!isWatchPage() || currentVideoId() !== vid)) {
+      // Browsed away without the miniplayer: open the page.
       try { location.href = 'https://www.youtube.com/watch?v=' + vid; } catch (e) {}
     }
   }
   function closeFloat() {
     // YouTube's miniplayer ✕: stop playback and close.
+    if (!FLOAT.active) return;
+    var wasMini = FLOAT.miniEngaged;
     exitFloat(true);
+    if (wasMini) {
+      // If the paused element went back to YouTube's dock,
+      // clear the dock with its own close control.
+      clickYtButton([
+        'ytd-miniplayer .ytp-miniplayer-close-button',
+        '.ytp-miniplayer-close-button',
+        'ytd-miniplayer [aria-label="Close"]',
+      ]);
+    }
   }
   function toggleFloat() {
     if (FLOAT.active) expandFloat();

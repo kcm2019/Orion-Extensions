@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.0');
+    assert.strictEqual(mf.version, '2.20.1');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -784,10 +784,13 @@ const okFetch = (env) => (u) => {
       order.indexOf('mini') === order.indexOf('menu') - 1,
       'v2.7 homes: FS before PiP (upper left), Float right before Settings (lower right): ' + order.join(','));
     findAll(root, (c) => c.dataset && c.dataset.act === 'mini')[0].click();
-    assert.deepStrictEqual(mini.events, [], 'YouTube miniplayer button untouched');
+    await flush(); // dock poll resolves (no dock in the stub -> fallback seat)
+    assert.deepStrictEqual(mini.events, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'],
+      'v2.20.1: YouTube miniplayer engaged first, full sequence: ' + mini.events.join(','));
     assert.strictEqual(env.sandbox.window.__ytnfFloat.state().active, true, 'floating player engaged');
+    assert.strictEqual(env.sandbox.window.__ytnfFloat.state().miniEngaged, true, 'miniplayer under the window');
     assert.ok(env.sandbox.document.body.children.some((c) => c.id === 'ytnf-float'), 'glass window in the page');
-    console.log('PASS 25 float bar button engages the floating player');
+    console.log('PASS 25 float bar button engages miniplayer + floating player');
   }
 
   // 26. Float needs no YouTube button and no "i" hotkey (v2.20
@@ -1748,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.20.1'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2057,6 +2060,7 @@ const okFetch = (env) => (u) => {
     pageHost.appendChild(env.player);
     vm.runInContext(src, env.sandbox);
     await flush();
+    env.sandbox.document.querySelector = () => null; // no miniplayer button -> direct seat
     const F = env.sandbox.window.__ytnfFloat;
     F.enter();
     assert.strictEqual(F.state().active, true, 'float active');
@@ -2088,6 +2092,7 @@ const okFetch = (env) => (u) => {
     env.sandbox.fetch = okFetch(env);
     vm.runInContext(src, env.sandbox);
     await flush();
+    env.sandbox.document.querySelector = () => null; // no miniplayer button -> direct seat
     const F = env.sandbox.window.__ytnfFloat;
     F.enter();
     const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
@@ -2126,5 +2131,97 @@ const okFetch = (env) => (u) => {
     console.log('PASS 70 float gestures: drag+snap, grip resize, pinch, persistence');
   }
 
-  console.log('ALL 68 TESTS PASS');
+  // 71. v2.20.1 miniplayer-first seating: when YouTube docks
+  // the player into ytd-miniplayer, the window takes custody
+  // of the DOCKED element (placeholder lives in the dock).
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.MouseEvent = class { constructor(type, opts) { this.type = type; this.opts = opts; } };
+    const dock = makeEl('ytd-miniplayer');
+    const mini = {
+      events: [],
+      dispatchEvent(ev) {
+        this.events.push(ev.type);
+        if (ev.type === 'click') dock.appendChild(env.player); // YouTube docks its player
+        return true;
+      },
+      click() { this.events.push('bare-click'); },
+    };
+    env.sandbox.document.querySelector = (sel) => (sel === '.ytp-miniplayer-button' ? mini : null);
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    await flush();
+    assert.strictEqual(F.state().active, true, 'float active after dock');
+    assert.strictEqual(F.state().miniEngaged, true, 'miniplayer engaged');
+    const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
+    assert.strictEqual(env.player._parent, wrap, 'custody taken from the dock');
+    assert.strictEqual(F.state().ph._parent, dock, 'placeholder parked in the dock');
+    F.exit(false);
+    assert.strictEqual(env.player._parent, dock, 'expand hands the element back to the dock');
+    console.log('PASS 71 miniplayer-first: custody of the docked element');
+  }
+
+  // 72. v2.20.1: a dblclick while floating is swallowed whole —
+  // it must never reach YouTube's fullscreen handler (the
+  // v2.20.0 pinch-goes-fullscreen bug).
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    assert.strictEqual(F.state().active, true, 'floating');
+    let stopped = false, prevented = false;
+    const ev = {
+      target: { closest: (sel) => (sel.includes('#movie_player') ? {} : null) },
+      preventDefault() { prevented = true; },
+      stopPropagation() { stopped = true; },
+      stopImmediatePropagation() { stopped = true; },
+    };
+    (env.listeners.dblclick || []).forEach((fn) => fn(ev));
+    assert.strictEqual(stopped, true, 'dblclick stopped at capture');
+    assert.strictEqual(prevented, true, 'dblclick default prevented');
+    assert.strictEqual(video.entered, 0, 'native fullscreen never fired');
+    F.exit(false);
+    console.log('PASS 72 dblclick swallowed while floating');
+  }
+
+  // 73. v2.20.1 touch path: a touch drag on the window moves
+  // it (and claims the gesture), release snaps to the corner.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    const wrap = env.sandbox.document.body.children.find((c) => c.id === 'ytnf-float');
+    const st = F.state();
+    const tev = (touches, target) => ({
+      target: target || wrap, cancelable: true, prevented: false,
+      changedTouches: touches,
+      preventDefault() { this.prevented = true; },
+      stopPropagation() {},
+    });
+    (wrap._ls.touchstart || []).forEach((fn) => fn(tev([{ identifier: 1, clientX: 900, clientY: 700 }])));
+    const mv = tev([{ identifier: 1, clientX: 940, clientY: 720 }]);
+    (wrap._ls.touchmove || []).forEach((fn) => fn(mv));
+    assert.ok(st.x > 1024 - 380 - 16, 'window follows the touch drag');
+    assert.strictEqual(mv.prevented, true, 'engaged touchmove claimed (no page scroll)');
+    (wrap._ls.touchend || []).forEach((fn) => fn(tev([{ identifier: 1, clientX: 940, clientY: 720 }])));
+    assert.strictEqual(st.x, 1024 - 380 - 12, 'touch release snaps to the corner');
+    F.exit(false);
+    console.log('PASS 73 touch drag moves + claims + snaps');
+  }
+
+  console.log('ALL 71 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

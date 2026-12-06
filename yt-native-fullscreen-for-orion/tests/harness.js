@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.20.6');
+    assert.strictEqual(mf.version, '2.21.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.21.0', update_link: 'https://example.com/yt-2.21.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.22.0', update_link: 'https://example.com/yt-2.22.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.21.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.22.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.20.6'), 'diag version');
+    assert.ok(d.includes('Version: 2.21.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2386,5 +2386,39 @@ const okFetch = (env) => (u) => {
     console.log('PASS 80 auto-PiP suppressed around the floating window');
   }
 
-  console.log('ALL 77 TESTS PASS');
+  // 81. v2.21.0 force fullscreen: when webkitEnterFullscreen
+  // silently no-ops (the stub never sets the displaying flag),
+  // the escalation drives setPresentationMode('fullscreen'),
+  // then automates the PiP detour. When fullscreen IS reached
+  // after step 1, the escalation stands down.
+  {
+    const video = makeVideo();
+    // Even setPresentationMode refuses to land (mode never flips).
+    video.webkitSetPresentationMode = function (m) { this.pipCalls.push(m); };
+    const { sandbox, listeners } = makeEnv({ video });
+    vm.runInContext(src, sandbox);
+    const ev = clickEvent(fsBtnTarget);
+    listeners.click.slice().forEach((fn) => fn(ev));
+    assert.strictEqual(video.entered, 1, 'synchronous attempt made in the tap');
+    await flush(); await flush();
+    assert.ok(video.pipCalls.includes('fullscreen'),
+      'escalated to setPresentationMode(fullscreen): ' + JSON.stringify(video.pipCalls));
+    assert.ok(video.pipCalls.includes('picture-in-picture'),
+      'PiP cycle attempted as the final fallback');
+    console.log('PASS 81 force fullscreen escalates when the tap no-ops');
+  }
+  {
+    const video = makeVideo();
+    const { sandbox, listeners } = makeEnv({ video });
+    vm.runInContext(src, sandbox);
+    const ev = clickEvent(fsBtnTarget);
+    listeners.click.slice().forEach((fn) => fn(ev));
+    video.webkitPresentationMode = 'fullscreen'; // step 1 landed it
+    await flush(); await flush();
+    assert.ok(!video.pipCalls.includes('picture-in-picture'),
+      'no PiP detour once fullscreen is reached');
+    console.log('PASS 81b escalation stands down when fullscreen lands');
+  }
+
+  console.log('ALL 78 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

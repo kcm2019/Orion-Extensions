@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.20.6';
+  var VERSION = '2.21.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -275,10 +275,66 @@
    * ================================================================ */
   var lastActivation = 0;
 
+  /* v2.21.0 — force fullscreen (Kurt): sometimes the tap's
+   * webkitEnterFullscreen() silently does nothing on iOS (no
+   * throw, no fullscreen) and the video's presentation state
+   * seems wedged — his workaround was to detour through PiP
+   * first, after which fullscreen works. So: make the normal
+   * synchronous attempt, then VERIFY, and escalate while the
+   * intent is fresh — first via webkitSetPresentationMode,
+   * then by automating his workaround (cycle through PiP,
+   * then fullscreen). Every step re-checks and stops the
+   * moment fullscreen is actually reached. */
+  var fsForceTimers = [];
+  function fsIsFullscreen(video) {
+    if (!video) return false;
+    try {
+      return !!video.webkitDisplayingFullscreen ||
+        video.webkitPresentationMode === 'fullscreen';
+    } catch (e) { return false; }
+  }
+  function fsCancelForce() {
+    fsForceTimers.forEach(function (t) { try { clearTimeout(t); } catch (e) {} });
+    fsForceTimers = [];
+  }
+  function fsForceStep(step) {
+    var video = findVideo();
+    if (!video) return;
+    if (fsIsFullscreen(video)) {
+      log('fs force: fullscreen reached, standing down');
+      fsCancelForce();
+      return;
+    }
+    try {
+      if (step === 1) {
+        if (typeof video.webkitSetPresentationMode === 'function') {
+          video.webkitSetPresentationMode('fullscreen');
+          log('fs force: enterFullscreen did not take — setPresentationMode(fullscreen)');
+        } else {
+          video.webkitEnterFullscreen();
+          log('fs force: retried webkitEnterFullscreen');
+        }
+      } else if (typeof video.webkitSetPresentationMode === 'function') {
+        video.webkitSetPresentationMode('picture-in-picture');
+        log('fs force: cycling through PiP first (manual workaround, automated)');
+        fsForceTimers.push(setTimeout(function () {
+          var v2 = findVideo();
+          if (!v2 || fsIsFullscreen(v2)) return;
+          try { v2.webkitSetPresentationMode('fullscreen'); }
+          catch (e) { try { v2.webkitEnterFullscreen(); } catch (e2) {} }
+        }, 500));
+      } else {
+        video.webkitEnterFullscreen();
+        log('fs force: final webkitEnterFullscreen retry');
+      }
+    } catch (e) { log('fs force step ' + step + ' threw:', e && e.message); }
+  }
+
   function activateNativeFullscreen() {
     var video = findVideo();
     if (!video) return false;
-    if (video.webkitDisplayingFullscreen) {
+    if (fsIsFullscreen(video)) {
+      fsCancelForce();
       try { video.webkitExitFullscreen(); } catch (e) {}
       return true;
     }
@@ -286,6 +342,7 @@
     var now = Date.now();
     if (now - lastActivation < 500) return true;
     lastActivation = now;
+    fsCancelForce();
     try {
       video.webkitEnterFullscreen();
       log('webkitEnterFullscreen() called, readyState=' + video.readyState +
@@ -300,6 +357,8 @@
         });
       } catch (e) {}
     }
+    fsForceTimers.push(setTimeout(function () { fsForceStep(1); }, 300));
+    fsForceTimers.push(setTimeout(function () { fsForceStep(2); }, 950));
     return true;
   }
 

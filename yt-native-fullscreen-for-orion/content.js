@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.22.0';
+  var VERSION = '2.22.1';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -276,57 +276,92 @@
   /* ================================================================
    * v2.22 — small-screen layout for the desktop site
    * (Kurt's picks: Core + A B C; D compact header not picked)
-   * The whole layer lives inside one @media (max-width:700px)
-   * block, so it switches itself on/off with the viewport —
-   * rotation and split view included — and desktop-width
-   * windows never see it. Injected as a <style> (player.css is
-   * paint-only by rule). The Settings toggle adds/removes the
-   * sheet entirely.
+   * Injected as a <style> (player.css is paint-only by rule),
+   * with every rule scoped to html.ytnf-mobile.
+   * v2.22.1: a @media (max-width:700px) gate never fired on
+   * Kurt's iPhone — with "Request Desktop Website" the layout
+   * viewport is ~980px wide, so the media query measures a
+   * desktop, not the phone. Activation is now JS-driven: the
+   * class goes on when the DEVICE screen is small (screen
+   * size is hardware truth and isn't spoofed by desktop
+   * mode) or when the window itself is genuinely narrow
+   * (split view), re-checked on resize/orientationchange.
    * ================================================================ */
+  var MS = 'html.ytnf-mobile ';
   var MOBILE_CSS =
-    '@media (max-width:700px){' +
     // Core: exactly two videos per row on grid pages.
-    'ytd-rich-grid-renderer{--ytd-rich-grid-items-per-row:2!important;' +
+    MS + 'ytd-rich-grid-renderer{--ytd-rich-grid-items-per-row:2!important;' +
     '--ytd-rich-grid-posts-per-row:2!important}' +
-    'ytd-rich-shelf-renderer{--ytd-rich-shelf-items-count:2!important}' +
-    'ytd-grid-renderer{--ytd-grid-items-per-row:2!important}' +
+    MS + 'ytd-rich-shelf-renderer{--ytd-rich-shelf-items-count:2!important}' +
+    MS + 'ytd-grid-renderer{--ytd-grid-items-per-row:2!important}' +
     // A: watch page stacks — player full width, everything
     // else in one column below it.
-    'ytd-watch-flexy{min-width:0!important}' +
-    'ytd-watch-flexy #columns{flex-direction:column!important;' +
+    MS + 'ytd-watch-flexy{min-width:0!important}' +
+    MS + 'ytd-watch-flexy #columns{flex-direction:column!important;' +
     'max-width:100%!important;margin-left:0!important;margin-right:0!important}' +
-    'ytd-watch-flexy #primary,ytd-watch-flexy #secondary{' +
+    MS + 'ytd-watch-flexy #primary,' + MS + 'ytd-watch-flexy #secondary{' +
     'width:100%!important;max-width:100%!important;min-width:0!important;' +
     'margin-left:0!important;margin-right:0!important;padding-right:0!important}' +
-    'ytd-watch-flexy #secondary{margin-top:16px!important}' +
+    MS + 'ytd-watch-flexy #secondary{margin-top:16px!important}' +
     // B: the docked sidebar goes away; content takes the width.
-    'ytd-mini-guide-renderer{display:none!important}' +
-    'ytd-guide-renderer{display:none!important}' +
-    'ytd-app #page-manager,html #page-manager{margin-left:0!important}' +
+    MS + 'ytd-mini-guide-renderer{display:none!important}' +
+    MS + 'ytd-guide-renderer{display:none!important}' +
+    MS + '#page-manager{margin-left:0!important}' +
     // C: real touch targets and slightly larger titles.
-    'yt-chip-cloud-chip-renderer{min-height:40px!important}' +
-    'ytd-masthead yt-icon-button{width:44px!important;height:44px!important}' +
-    'ytd-rich-item-renderer #video-title,ytd-grid-video-renderer #video-title{' +
+    MS + 'yt-chip-cloud-chip-renderer{min-height:40px!important}' +
+    MS + 'ytd-masthead yt-icon-button{width:44px!important;height:44px!important}' +
+    MS + 'ytd-rich-item-renderer #video-title,' +
+    MS + 'ytd-grid-video-renderer #video-title{' +
     'font-size:15px!important;line-height:1.4!important}' +
-    'ytd-video-renderer #video-title{font-size:16px!important;line-height:1.4!important}' +
-    'ytd-rich-item-renderer ytd-menu-renderer yt-icon-button,' +
-    'ytd-video-renderer ytd-menu-renderer yt-icon-button{' +
-    'min-width:44px!important;min-height:44px!important}' +
-    '}';
+    MS + 'ytd-video-renderer #video-title{font-size:16px!important;line-height:1.4!important}' +
+    MS + 'ytd-rich-item-renderer ytd-menu-renderer yt-icon-button,' +
+    MS + 'ytd-video-renderer ytd-menu-renderer yt-icon-button{' +
+    'min-width:44px!important;min-height:44px!important}';
   var mobileStyleEl = null;
+  var mobileWired = false;
+  function mobileSmallScreen() {
+    try {
+      if (typeof screen === 'undefined' || !screen) return false;
+      var m = Math.min(screen.width || 9999, screen.height || 9999);
+      return m <= 700;
+    } catch (e) { return false; }
+  }
+  function mobileWanted() {
+    if (!PREFS.mobileLayout) return false;
+    if (mobileSmallScreen()) return true;
+    try { return (window.innerWidth || 9999) <= 700; } catch (e) { return false; }
+  }
+  function mobileRefreshClass() {
+    try {
+      var on = !!mobileStyleEl && mobileWanted();
+      var cl = document.documentElement.classList;
+      if (!cl) return;
+      if (on) cl.add('ytnf-mobile'); else cl.remove('ytnf-mobile');
+    } catch (e) {}
+  }
   function applyMobileLayout() {
     try {
       if (PREFS.mobileLayout) {
-        if (mobileStyleEl) return;
-        var st = document.createElement('style');
-        st.id = 'ytnf-mobile-css';
-        st.textContent = MOBILE_CSS;
-        (document.head || document.documentElement).appendChild(st);
-        mobileStyleEl = st;
-        log('mobile layout layer on (<=700px viewports)');
-      } else if (mobileStyleEl) {
-        mobileStyleEl.remove();
-        mobileStyleEl = null;
+        if (!mobileStyleEl) {
+          var st = document.createElement('style');
+          st.id = 'ytnf-mobile-css';
+          st.textContent = MOBILE_CSS;
+          (document.head || document.documentElement).appendChild(st);
+          mobileStyleEl = st;
+        }
+        if (!mobileWired) {
+          mobileWired = true;
+          try { window.addEventListener('resize', mobileRefreshClass); } catch (e) {}
+          try { window.addEventListener('orientationchange', mobileRefreshClass); } catch (e) {}
+        }
+        mobileRefreshClass();
+        log('mobile layout: screen ' +
+          (typeof screen !== 'undefined' && screen ? screen.width + 'x' + screen.height : '?') +
+          ', innerWidth ' + (window.innerWidth || '?') +
+          ' -> ' + (mobileWanted() ? 'active' : 'standby (wide window)'));
+      } else {
+        if (mobileStyleEl) { mobileStyleEl.remove(); mobileStyleEl = null; }
+        try { document.documentElement.classList.remove('ytnf-mobile'); } catch (e) {}
         log('mobile layout layer off');
       }
     } catch (e) {}
@@ -335,7 +370,11 @@
     window.__ytnfMobile = {
       css: MOBILE_CSS,
       apply: applyMobileLayout,
-      on: function () { return !!mobileStyleEl; },
+      refresh: mobileRefreshClass,
+      on: function () {
+        try { return document.documentElement.classList.contains('ytnf-mobile'); }
+        catch (e) { return false; }
+      },
     };
   } catch (e) {}
 

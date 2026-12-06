@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.22.0');
+    assert.strictEqual(mf.version, '2.22.1');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.22.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.22.1'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2467,24 +2467,44 @@ const okFetch = (env) => (u) => {
     console.log('PASS 83 closing fullscreen cancels the force escalation');
   }
 
-  // 84. v2.22 mobile layout (Core + A B C): the small-screen
-  // sheet is injected by default, gated behind a 700px media
-  // query, and stays out entirely when the pref is off.
+  // 84. v2.22 mobile layout (Core + A B C), v2.22.1 activation:
+  // on a phone in desktop mode the layout viewport is ~980px,
+  // so detection keys off the hardware screen size — the class
+  // lands on <html> and the scoped sheet takes effect.
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };   // iPhone-class screen
+    env.sandbox.window.innerWidth = 980;                // desktop-mode viewport
     vm.runInContext(src, env.sandbox);
     await flush();
     const css = env.injected.join('\n');
-    assert.ok(css.includes('@media (max-width:700px)'), 'layer gated to small screens');
+    assert.ok(css.includes('html.ytnf-mobile ytd-rich-grid-renderer'), 'rules scoped to the html class');
     assert.ok(css.includes('--ytd-rich-grid-items-per-row:2'), 'Core: two-column grid');
     assert.ok(css.includes('ytd-watch-flexy #columns') && css.includes('flex-direction:column'),
       'A: watch page stacks');
     assert.ok(css.includes('ytd-mini-guide-renderer{display:none'), 'B: sidebar hidden');
     assert.ok(css.includes('min-height:40px'), 'C: bigger touch targets');
-    assert.ok(env.sandbox.window.__ytnfMobile.on(), 'sheet live by default');
-    console.log('PASS 84 mobile layout layer injected (Core + A B C)');
+    assert.ok(env.sandbox.document.documentElement._classes.has('ytnf-mobile'),
+      'class active from the screen size despite the 980px viewport');
+    assert.ok(env.sandbox.window.__ytnfMobile.on(), 'layer reports active');
+    console.log('PASS 84 mobile layout activates on a small screen (desktop viewport)');
+  }
+  {
+    // A desktop-size screen with a wide window: layer injected
+    // but the class stays off.
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 1440, height: 900 };
+    env.sandbox.window.innerWidth = 1280;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    assert.ok(env.injected.join('\n').includes('ytd-rich-grid-items-per-row'),
+      'sheet injected on desktop too (standby)');
+    assert.ok(!env.sandbox.window.__ytnfMobile.on(), 'class off on a desktop screen + window');
+    console.log('PASS 84c mobile layout stays off on desktop');
   }
   {
     const video = makeVideo();
@@ -2501,5 +2521,5 @@ const okFetch = (env) => (u) => {
     console.log('PASS 84b mobile layout respects the off pref');
   }
 
-  console.log('ALL 82 TESTS PASS');
+  console.log('ALL 83 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

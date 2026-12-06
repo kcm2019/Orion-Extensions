@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.21.0';
+  var VERSION = '2.21.1';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -286,6 +286,7 @@
    * then fullscreen). Every step re-checks and stops the
    * moment fullscreen is actually reached. */
   var fsForceTimers = [];
+  var lastFsExitAt = 0; // v2.21.1: an exit after an activation kills the escalation
   function fsIsFullscreen(video) {
     if (!video) return false;
     try {
@@ -300,6 +301,14 @@
   function fsForceStep(step) {
     var video = findVideo();
     if (!video) return;
+    // v2.21.1 (Kurt): the user swiped the native player away —
+    // an exit after this activation means hands off, never
+    // force it back.
+    if (lastFsExitAt > lastActivation) {
+      log('fs force: fullscreen was closed — not reactivating');
+      fsCancelForce();
+      return;
+    }
     if (fsIsFullscreen(video)) {
       log('fs force: fullscreen reached, standing down');
       fsCancelForce();
@@ -320,6 +329,7 @@
         fsForceTimers.push(setTimeout(function () {
           var v2 = findVideo();
           if (!v2 || fsIsFullscreen(v2)) return;
+          if (lastFsExitAt > lastActivation) return;
           try { v2.webkitSetPresentationMode('fullscreen'); }
           catch (e) { try { v2.webkitEnterFullscreen(); } catch (e2) {} }
         }, 500));
@@ -2085,7 +2095,7 @@
     });
     v.addEventListener('pause', function () {
       if (PREFS.resumeOnExit && AUI.resumeGuardUntil &&
-          Date.now() < AUI.resumeGuardUntil && !nearEnd(v)) {
+          Date.now() < AUI.resumeGuardUntil && !nearEnd(v, 3)) {
         try { v.play(); } catch (e) {}
       }
     });
@@ -2093,9 +2103,19 @@
       var mode = v.webkitPresentationMode || 'inline';
       var prev = v.__ytnfMode || 'inline';
       v.__ytnfMode = mode;
+      if (prev === 'fullscreen' && mode !== 'fullscreen') {
+        lastFsExitAt = Date.now();
+        fsCancelForce();
+      }
       if (mode === 'inline' && prev === 'picture-in-picture') onPresentationExit(v);
     });
-    v.addEventListener('webkitendfullscreen', function () { onPresentationExit(v); });
+    v.addEventListener('webkitendfullscreen', function () {
+      // v2.21.1: closing fullscreen cancels any pending
+      // force-fullscreen escalation — it must never reopen.
+      lastFsExitAt = Date.now();
+      fsCancelForce();
+      onPresentationExit(v);
+    });
     v.addEventListener('ended', function () { AUI.endedAt = Date.now(); updateTransport(); showUI(); });
     // AirPlay active state (v2.13): WebKit reports wireless
     // playback on the element; the native player turns its
@@ -3395,13 +3415,14 @@
   // v.ended alone saw "was playing a moment ago" and replayed
   // the finished video from the top instead of letting it end
   // or the queue move on. Near-the-end and just-ended both count.
-  function nearEnd(v) {
+  function nearEnd(v, slack) {
     if (!v) return false;
+    var s = (typeof slack === 'number') ? slack : 0.75;
     try { if (v.ended) return true; } catch (e) {}
     if (AUI.endedAt && Date.now() - AUI.endedAt < 5000) return true;
     try {
       var d = v.duration;
-      if (isFinite(d) && d > 0 && (v.currentTime || 0) >= d - 0.75) return true;
+      if (isFinite(d) && d > 0 && (v.currentTime || 0) >= d - s) return true;
     } catch (e) {}
     return false;
   }
@@ -3416,14 +3437,28 @@
     var wasPlaying = !v.paused ||
       (AUI.lastPlayingAt && Date.now() - AUI.lastPlayingAt < 1500);
     if (!wasPlaying) return;
+    // v2.21.1 (Kurt): a finished video with an empty queue was
+    // still restarting. The exit can land a second or more
+    // before the media's official end (iOS leaves fullscreen
+    // as the stream runs out; duration often overhangs the
+    // last frame), outside the old 0.75s near-end window —
+    // and play() on a just-ended element restarts it from
+    // the top. In the last 5 seconds, don't play immediately:
+    // defer to a recheck that uses the wide near-end test,
+    // by which time the ended state has settled.
+    var d = 0, t = 0;
+    try { d = v.duration || 0; t = v.currentTime || 0; } catch (e) {}
+    var inEndZone = isFinite(d) && d > 0 && (d - t) < 5;
     AUI.resumeGuardUntil = Date.now() + 800;
-    try { if (v.paused) v.play(); } catch (e) {}
+    if (!inEndZone) {
+      try { if (v.paused) v.play(); } catch (e) {}
+    }
     setTimeout(function () {
-      if (PREFS.resumeOnExit && v.paused && !nearEnd(v)) {
+      if (PREFS.resumeOnExit && v.paused && !nearEnd(v, 3)) {
         try { v.play(); } catch (e) {}
       }
-    }, 300);
-    log('resume-after-exit: keeping playback going');
+    }, inEndZone ? 500 : 300);
+    log('resume-after-exit: keeping playback going' + (inEndZone ? ' (deferred — near the end)' : ''));
   }
 
   function setVolumeFromX(clientX) {

@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.21.0');
+    assert.strictEqual(mf.version, '2.21.1');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.21.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.21.1'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2420,5 +2420,52 @@ const okFetch = (env) => (u) => {
     console.log('PASS 81b escalation stands down when fullscreen lands');
   }
 
-  console.log('ALL 78 TESTS PASS');
+  // 82. v2.21.1: exiting fullscreen in the last seconds of a
+  // video must NOT restart it (play() on a just-ended element
+  // replays from the top) — while a mid-video exit still
+  // resumes playback instantly.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const exitFs = () => (video.listeners.webkitendfullscreen || []).forEach((fn) => fn());
+    video.paused = false;
+    (video.listeners.timeupdate || []).forEach((fn) => fn()); // stamp "was playing"
+    video.currentTime = 98.5; // 1.5s from the end: inside the end zone
+    video.paused = true;      // iOS paused it on the way out
+    exitFs();
+    assert.strictEqual(video.paused, true, 'no immediate replay in the end zone');
+    video.ended = true;
+    await flush();
+    assert.strictEqual(video.paused, true, 'deferred recheck refuses once ended');
+    video.ended = false;
+    video.currentTime = 40;
+    video.paused = true;
+    exitFs();
+    assert.strictEqual(video.paused, false, 'mid-video exit still resumes at once');
+    console.log('PASS 82 end-of-video exit does not restart the video');
+  }
+
+  // 83. v2.21.1: swiping the native player away cancels the
+  // force-fullscreen escalation — it must never reopen.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const ev = clickEvent(fsBtnTarget);
+    env.listeners.click.slice().forEach((fn) => fn(ev));
+    assert.strictEqual(video.entered, 1, 'activation attempted');
+    (video.listeners.webkitendfullscreen || []).forEach((fn) => fn()); // user closes it
+    await flush(); await flush();
+    assert.ok(!video.pipCalls.includes('fullscreen'),
+      'escalation cancelled by the exit: ' + JSON.stringify(video.pipCalls));
+    assert.ok(!video.pipCalls.includes('picture-in-picture'), 'no PiP detour after exit');
+    console.log('PASS 83 closing fullscreen cancels the force escalation');
+  }
+
+  console.log('ALL 80 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

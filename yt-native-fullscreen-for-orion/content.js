@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.21.1';
+  var VERSION = '2.22.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -118,6 +118,7 @@
     queue: [], // our own queue: [{id, title}] — plays first at video end (Kurt's locked rule, Nov 5)
     autoplayNext: true, // gates Up Next only, never the queue
     autoPipScroll: true, // PiP when the player scrolls halfway out of view (Nov 14, separate from removed feature F)
+    mobileLayout: true, // v2.22: small-screen layout layer for the desktop site (Core + A B C, Kurt's picks)
     liquidGlass: false, // v2.6: "true liquid glass" styling; the pill layout itself is permanent since v2.7
     tapToPause: false, // v2.8: tapping the video pauses it (YouTube's stock behaviour). Off (default): a tap toggles ONLY our UI.
     resumeOnExit: true, // v2.9: keep playing when PiP closes or native fullscreen exits (both pause the video by default). Toggle disables it.
@@ -243,6 +244,7 @@
         }
         if (typeof p.autoplayNext === 'boolean') PREFS.autoplayNext = p.autoplayNext;
         if (typeof p.autoPipScroll === 'boolean') PREFS.autoPipScroll = p.autoPipScroll;
+        if (typeof p.mobileLayout === 'boolean') PREFS.mobileLayout = p.mobileLayout;
         if (typeof p.liquidGlass === 'boolean') PREFS.liquidGlass = p.liquidGlass;
         if (typeof p.tapToPause === 'boolean') PREFS.tapToPause = p.tapToPause;
         if (typeof p.resumeOnExit === 'boolean') PREFS.resumeOnExit = p.resumeOnExit;
@@ -265,10 +267,77 @@
       }
       prefsLoaded = true;
       armSleepTimer();
+      applyMobileLayout();
       log('prefs loaded:', JSON.stringify(PREFS));
     });
   }
   function savePrefs() { storageSet(); }
+
+  /* ================================================================
+   * v2.22 — small-screen layout for the desktop site
+   * (Kurt's picks: Core + A B C; D compact header not picked)
+   * The whole layer lives inside one @media (max-width:700px)
+   * block, so it switches itself on/off with the viewport —
+   * rotation and split view included — and desktop-width
+   * windows never see it. Injected as a <style> (player.css is
+   * paint-only by rule). The Settings toggle adds/removes the
+   * sheet entirely.
+   * ================================================================ */
+  var MOBILE_CSS =
+    '@media (max-width:700px){' +
+    // Core: exactly two videos per row on grid pages.
+    'ytd-rich-grid-renderer{--ytd-rich-grid-items-per-row:2!important;' +
+    '--ytd-rich-grid-posts-per-row:2!important}' +
+    'ytd-rich-shelf-renderer{--ytd-rich-shelf-items-count:2!important}' +
+    'ytd-grid-renderer{--ytd-grid-items-per-row:2!important}' +
+    // A: watch page stacks — player full width, everything
+    // else in one column below it.
+    'ytd-watch-flexy{min-width:0!important}' +
+    'ytd-watch-flexy #columns{flex-direction:column!important;' +
+    'max-width:100%!important;margin-left:0!important;margin-right:0!important}' +
+    'ytd-watch-flexy #primary,ytd-watch-flexy #secondary{' +
+    'width:100%!important;max-width:100%!important;min-width:0!important;' +
+    'margin-left:0!important;margin-right:0!important;padding-right:0!important}' +
+    'ytd-watch-flexy #secondary{margin-top:16px!important}' +
+    // B: the docked sidebar goes away; content takes the width.
+    'ytd-mini-guide-renderer{display:none!important}' +
+    'ytd-guide-renderer{display:none!important}' +
+    'ytd-app #page-manager,html #page-manager{margin-left:0!important}' +
+    // C: real touch targets and slightly larger titles.
+    'yt-chip-cloud-chip-renderer{min-height:40px!important}' +
+    'ytd-masthead yt-icon-button{width:44px!important;height:44px!important}' +
+    'ytd-rich-item-renderer #video-title,ytd-grid-video-renderer #video-title{' +
+    'font-size:15px!important;line-height:1.4!important}' +
+    'ytd-video-renderer #video-title{font-size:16px!important;line-height:1.4!important}' +
+    'ytd-rich-item-renderer ytd-menu-renderer yt-icon-button,' +
+    'ytd-video-renderer ytd-menu-renderer yt-icon-button{' +
+    'min-width:44px!important;min-height:44px!important}' +
+    '}';
+  var mobileStyleEl = null;
+  function applyMobileLayout() {
+    try {
+      if (PREFS.mobileLayout) {
+        if (mobileStyleEl) return;
+        var st = document.createElement('style');
+        st.id = 'ytnf-mobile-css';
+        st.textContent = MOBILE_CSS;
+        (document.head || document.documentElement).appendChild(st);
+        mobileStyleEl = st;
+        log('mobile layout layer on (<=700px viewports)');
+      } else if (mobileStyleEl) {
+        mobileStyleEl.remove();
+        mobileStyleEl = null;
+        log('mobile layout layer off');
+      }
+    } catch (e) {}
+  }
+  try {
+    window.__ytnfMobile = {
+      css: MOBILE_CSS,
+      apply: applyMobileLayout,
+      on: function () { return !!mobileStyleEl; },
+    };
+  } catch (e) {}
 
   /* ================================================================
    * Feature 1: fullscreen -> iOS native player
@@ -2732,6 +2801,7 @@
         quality: PREFS.quality, speed: PREFS.speed, captionLang: PREFS.captionLang,
         liquidGlass: PREFS.liquidGlass, tapToPause: PREFS.tapToPause,
         resumeOnExit: PREFS.resumeOnExit, autoPipScroll: PREFS.autoPipScroll,
+        mobileLayout: PREFS.mobileLayout,
         sponsorBlock: PREFS.sponsorBlock, autoSkipAds: PREFS.autoSkipAds,
         sleepMinutes: PREFS.sleepMinutes, queue: PREFS.queue.length,
         autoplayNext: PREFS.autoplayNext,
@@ -2908,6 +2978,18 @@
           showToast(PREFS.autoPipScroll
             ? 'Auto PiP on scroll: on — PiP when the player scrolls halfway away'
             : 'Auto PiP on scroll: off', 2400);
+          renderPanel('main');
+        },
+      }));
+      panel.appendChild(panelRow('Mobile Layout (Small Screens)', PREFS.mobileLayout ? 'On' : 'Off', {
+        pick: 'mobilelayout', active: PREFS.mobileLayout,
+        onPick: function () {
+          PREFS.mobileLayout = !PREFS.mobileLayout;
+          savePrefs();
+          applyMobileLayout();
+          showToast(PREFS.mobileLayout
+            ? 'Mobile layout on — two columns and stacked pages on small screens'
+            : 'Mobile layout off — desktop layout everywhere', 2400);
           renderPanel('main');
         },
       }));

@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.22.1';
+  var VERSION = '2.23.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -307,16 +307,37 @@
     MS + 'ytd-mini-guide-renderer{display:none!important}' +
     MS + 'ytd-guide-renderer{display:none!important}' +
     MS + '#page-manager{margin-left:0!important}' +
-    // C: real touch targets and slightly larger titles.
-    MS + 'yt-chip-cloud-chip-renderer{min-height:40px!important}' +
-    MS + 'ytd-masthead yt-icon-button{width:44px!important;height:44px!important}' +
+    // C: real touch targets and readable titles. Sizes run
+    // through --ytnf-page-scale (v2.23): in desktop mode the
+    // whole 980px layout is shrunk to fit the phone, so a
+    // plain 15px title renders at ~6 physical px — multiplying
+    // by the page scale makes sizes mean what they say on the
+    // actual screen.
+    MS + 'yt-chip-cloud-chip-renderer{min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-masthead yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;' +
+    'height:calc(44px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-rich-item-renderer #video-title,' +
     MS + 'ytd-grid-video-renderer #video-title{' +
-    'font-size:15px!important;line-height:1.4!important}' +
-    MS + 'ytd-video-renderer #video-title{font-size:16px!important;line-height:1.4!important}' +
+    'font-size:calc(15px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    MS + 'ytd-video-renderer #video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
     MS + 'ytd-rich-item-renderer ytd-menu-renderer yt-icon-button,' +
     MS + 'ytd-video-renderer ytd-menu-renderer yt-icon-button{' +
-    'min-width:44px!important;min-height:44px!important}';
+    'min-width:calc(44px*var(--ytnf-page-scale,1))!important;min-height:calc(44px*var(--ytnf-page-scale,1))!important}' +
+    // Watch page (v2.23): title and the like/share row scale
+    // up too, and comment text becomes readable.
+    MS + 'ytd-watch-metadata h1{font-size:calc(19px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
+    MS + 'ytd-watch-metadata #top-row ytd-menu-renderer,' +
+    MS + 'ytd-watch-metadata #actions-inner button,' +
+    MS + 'ytd-watch-metadata #actions-inner yt-button-shape button{' +
+    'min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-comments #content-text{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.5!important}' +
+    MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}' +
+    // Comments (v2.23, Kurt): only the top five show before
+    // the recommendations; each of the five can be folded.
+    MS + 'ytd-comment-thread-renderer.ytnf-c-hidden{display:none!important}' +
+    MS + 'ytd-comment-thread-renderer.ytnf-c-collapsed #main,' +
+    MS + 'ytd-comment-thread-renderer.ytnf-c-collapsed #replies,' +
+    MS + 'ytd-comment-thread-renderer.ytnf-c-collapsed #action-menu{display:none!important}';
   var mobileStyleEl = null;
   var mobileWired = false;
   function mobileSmallScreen() {
@@ -331,12 +352,60 @@
     if (mobileSmallScreen()) return true;
     try { return (window.innerWidth || 9999) <= 700; } catch (e) { return false; }
   }
+  function pageScale() {
+    // How much the browser shrinks the desktop layout to fit
+    // the physical screen (layout width / screen width).
+    try {
+      if (typeof screen === 'undefined' || !screen || !screen.width) return 1;
+      var iw = window.innerWidth || 0;
+      if (!iw) return 1;
+      return Math.min(3, Math.max(1, iw / screen.width));
+    } catch (e) { return 1; }
+  }
   function mobileRefreshClass() {
     try {
       var on = !!mobileStyleEl && mobileWanted();
-      var cl = document.documentElement.classList;
+      var de = document.documentElement;
+      var cl = de.classList;
       if (!cl) return;
-      if (on) cl.add('ytnf-mobile'); else cl.remove('ytnf-mobile');
+      if (on) {
+        cl.add('ytnf-mobile');
+        try { de.style.setProperty('--ytnf-page-scale', String(pageScale())); } catch (e) {}
+      } else {
+        cl.remove('ytnf-mobile');
+        try { de.style.removeProperty('--ytnf-page-scale'); } catch (e) {}
+      }
+      applyOverlayScale();
+    } catch (e) {}
+  }
+  function applyOverlayScale() {
+    // Our own player controls scale to the physical screen
+    // too (Kurt, v2.23): in desktop mode the overlay would
+    // otherwise render at the shrunken layout scale. The root
+    // is shrunk to 1/k of the player and transform-scaled by
+    // k, so it covers the same box while every control inside
+    // renders k times larger on screen.
+    var root = AUI.root;
+    if (!root || !root.style) return;
+    var on = false;
+    try { on = document.documentElement.classList.contains('ytnf-mobile'); } catch (e) {}
+    var k = on ? pageScale() : 1;
+    AUI.uiScale = k;
+    try {
+      if (k > 1.05) {
+        root.style.width = (100 / k) + '%';
+        root.style.height = (100 / k) + '%';
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        root.style.transformOrigin = '0 0';
+        root.style.transform = 'scale(' + k + ')';
+      } else {
+        root.style.width = '';
+        root.style.height = '';
+        root.style.right = '';
+        root.style.bottom = '';
+        root.style.transform = '';
+      }
     } catch (e) {}
   }
   function applyMobileLayout() {
@@ -355,22 +424,177 @@
           try { window.addEventListener('orientationchange', mobileRefreshClass); } catch (e) {}
         }
         mobileRefreshClass();
+        mobileTimerStart();
         log('mobile layout: screen ' +
           (typeof screen !== 'undefined' && screen ? screen.width + 'x' + screen.height : '?') +
           ', innerWidth ' + (window.innerWidth || '?') +
           ' -> ' + (mobileWanted() ? 'active' : 'standby (wide window)'));
       } else {
         if (mobileStyleEl) { mobileStyleEl.remove(); mobileStyleEl = null; }
+        mobileRestoreRelated();
         try { document.documentElement.classList.remove('ytnf-mobile'); } catch (e) {}
+        applyOverlayScale();
         log('mobile layout layer off');
       }
     } catch (e) {}
   }
+  /* ---- v2.23: watch-page comments + recommendations ----
+   * Kurt: on the phone watch page, only the top five comments
+   * should stand between the video and the recommended
+   * videos; each of the five folds shut; the rest wait behind
+   * a "Show all comments" row. Implementation: threads past
+   * the fifth get a hiding class, each of the five gets a
+   * fold toggle, and the related rail is MOVED (same custody
+   * trick as the floating player) to right after the comments
+   * section — unless a queue/playlist panel is using the
+   * sidebar, in which case the rail stays put. Everything is
+   * restored when the layer turns off. */
+  var MCOM = { videoId: null, showAll: false, relHome: null, relMoved: false };
+  function mobileChildByTag(el, tag) {
+    if (!el || !el.children) return null;
+    for (var i = 0; i < el.children.length; i++) {
+      if (el.children[i].tagName === tag) return el.children[i];
+    }
+    return null;
+  }
+  function mobileThreads(list) {
+    var out = [];
+    if (!list || !list.children) return out;
+    for (var i = 0; i < list.children.length; i++) {
+      if (list.children[i].tagName === 'YTD-COMMENT-THREAD-RENDERER') out.push(list.children[i]);
+    }
+    return out;
+  }
+  function mobileCommentToggle(thread) {
+    var has = false;
+    for (var i = 0; i < (thread.children || []).length; i++) {
+      if (thread.children[i].dataset && thread.children[i].dataset.ytnfCtoggle) { has = true; break; }
+    }
+    if (has) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.ytnfCtoggle = '1';
+    b.setAttribute('aria-label', 'Collapse comment');
+    b.textContent = '⌃';
+    b.style.cssText =
+      'position:absolute;top:0;right:0;z-index:5;border:0;cursor:pointer;' +
+      'width:calc(40px*var(--ytnf-page-scale,1));height:calc(40px*var(--ytnf-page-scale,1));' +
+      'background:transparent;color:inherit;opacity:.55;' +
+      'font-size:calc(17px*var(--ytnf-page-scale,1));line-height:1;';
+    b.addEventListener('click', function (e) {
+      try { e.stopPropagation(); } catch (err) {}
+      var collapsed = thread.classList.contains('ytnf-c-collapsed');
+      if (collapsed) { thread.classList.remove('ytnf-c-collapsed'); b.textContent = '⌃'; }
+      else { thread.classList.add('ytnf-c-collapsed'); b.textContent = '⌄'; }
+    });
+    try { thread.style.position = 'relative'; } catch (e) {}
+    thread.appendChild(b);
+  }
+  function mobileShowAllRow(list, afterEl, count) {
+    var existing = null;
+    for (var i = 0; i < (list.children || []).length; i++) {
+      if (list.children[i].dataset && list.children[i].dataset.ytnfShowAll) { existing = list.children[i]; break; }
+    }
+    if (existing) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.ytnfShowAll = '1';
+    b.textContent = 'Show all comments (' + count + ' hidden)';
+    b.style.cssText =
+      'display:block;width:100%;margin:10px 0;padding:calc(12px*var(--ytnf-page-scale,1));' +
+      'border:1px solid rgba(128,128,128,.4);border-radius:12px;cursor:pointer;' +
+      'background:transparent;color:inherit;text-align:center;' +
+      'font-size:calc(14px*var(--ytnf-page-scale,1));font-weight:600;';
+    b.addEventListener('click', function () {
+      MCOM.showAll = true;
+      var ths = mobileThreads(list);
+      ths.forEach(function (t) { t.classList.remove('ytnf-c-hidden'); });
+      try { b.remove(); } catch (e) {}
+      log('mobile comments: showing all');
+    });
+    if (afterEl && afterEl.nextSibling) list.insertBefore(b, afterEl.nextSibling);
+    else list.appendChild(b);
+  }
+  function mobileRestoreRelated() {
+    if (!MCOM.relMoved) return;
+    var rel = document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]');
+    var home = MCOM.relHome;
+    if (rel && home && home.parent) {
+      try {
+        if (home.next && home.next.parentNode === home.parent) home.parent.insertBefore(rel, home.next);
+        else home.parent.appendChild(rel);
+        rel.removeAttribute('data-ytnf-moved');
+      } catch (e) {}
+    }
+    MCOM.relMoved = false;
+    MCOM.relHome = null;
+  }
+  function mobileWatchPass() {
+    if (!mobileWanted()) { mobileRestoreRelated(); return; }
+    if (!isWatchPage()) return;
+    if (MCOM.videoId !== CAP.videoId) {
+      MCOM.videoId = CAP.videoId;
+      MCOM.showAll = false;
+    }
+    var list = null;
+    try {
+      list = document.querySelector('ytd-comments #contents') ||
+        document.querySelector('#comments #contents');
+    } catch (e) {}
+    if (list) {
+      var threads = mobileThreads(list);
+      for (var i = 0; i < threads.length; i++) {
+        if (i < 5) mobileCommentToggle(threads[i]);
+        else if (!MCOM.showAll) threads[i].classList.add('ytnf-c-hidden');
+      }
+      if (threads.length > 5 && !MCOM.showAll) {
+        mobileShowAllRow(list, threads[4], threads.length - 5);
+      }
+      // Move the recommendations rail to just after the
+      // comments section — skipped while a queue/playlist
+      // panel occupies the sidebar.
+      try {
+        var hasPanel = !!document.querySelector('#secondary ytd-playlist-panel-renderer');
+        var commentsEl = document.querySelector('ytd-comments#comments');
+        var rel = document.querySelector('#secondary ytd-watch-next-video-renderer');
+        if (!hasPanel && commentsEl && rel && !MCOM.relMoved) {
+          MCOM.relHome = { parent: rel.parentNode || rel._parent, next: rel.nextSibling };
+          commentsEl.parentNode.insertBefore(rel, commentsEl.nextSibling);
+          rel.setAttribute('data-ytnf-moved', '1');
+          MCOM.relMoved = true;
+          log('mobile watch: recommendations moved below the top comments');
+        }
+      } catch (e) {}
+    }
+  }
+  function mobilePass() {
+    mobileRefreshClass();
+    if (!mobileWanted()) return;
+    // Belt for Core: pin the grid var inline as well as in the
+    // sheet, in case a YouTube build reads it from the element.
+    try {
+      var grids = document.querySelectorAll('ytd-rich-grid-renderer');
+      for (var i = 0; i < grids.length; i++) {
+        grids[i].style.setProperty('--ytd-rich-grid-items-per-row', '2');
+      }
+    } catch (e) {}
+    mobileWatchPass();
+  }
+  var mobileTimerOn = false;
+  function mobileTimerStart() {
+    if (mobileTimerOn) return;
+    mobileTimerOn = true;
+    try { setInterval(mobilePass, 1500); } catch (e) {}
+  }
+
   try {
     window.__ytnfMobile = {
       css: MOBILE_CSS,
       apply: applyMobileLayout,
       refresh: mobileRefreshClass,
+      pass: mobilePass,
+      watchPass: mobileWatchPass,
+      scale: pageScale,
       on: function () {
         try { return document.documentElement.classList.contains('ytnf-mobile'); }
         catch (e) { return false; }
@@ -4094,6 +4318,7 @@
       }
       refreshLayout();
       applyLayoutMode();
+      applyOverlayScale();
 
       player.appendChild(root);
       wireTapToggle();

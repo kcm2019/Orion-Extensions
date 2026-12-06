@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.22.1');
+    assert.strictEqual(mf.version, '2.23.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.23.0', update_link: 'https://example.com/yt-2.23.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.24.0', update_link: 'https://example.com/yt-2.24.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.23.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.24.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.22.1'), 'diag version');
+    assert.ok(d.includes('Version: 2.23.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2485,7 +2485,9 @@ const okFetch = (env) => (u) => {
     assert.ok(css.includes('ytd-watch-flexy #columns') && css.includes('flex-direction:column'),
       'A: watch page stacks');
     assert.ok(css.includes('ytd-mini-guide-renderer{display:none'), 'B: sidebar hidden');
-    assert.ok(css.includes('min-height:40px'), 'C: bigger touch targets');
+    assert.ok(css.includes('min-height:calc(40px'), 'C: bigger touch targets, page-scale aware');
+    assert.ok(css.includes('var(--ytnf-page-scale'), 'sizes scale to the physical screen');
+    assert.ok(css.includes('ytnf-c-hidden'), 'comment cap rule present');
     assert.ok(env.sandbox.document.documentElement._classes.has('ytnf-mobile'),
       'class active from the screen size despite the 980px viewport');
     assert.ok(env.sandbox.window.__ytnfMobile.on(), 'layer reports active');
@@ -2521,5 +2523,44 @@ const okFetch = (env) => (u) => {
     console.log('PASS 84b mobile layout respects the off pref');
   }
 
-  console.log('ALL 83 TESTS PASS');
+  // 85. v2.23 watch comments: only the top five threads stay
+  // visible, each of the five gets a fold toggle, the rest
+  // wait behind a Show-all row that restores them.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const list = doc.createElement('div');
+    const threads = [];
+    for (let i = 0; i < 7; i++) {
+      const th = doc.createElement('ytd-comment-thread-renderer');
+      list.appendChild(th);
+      threads.push(th);
+    }
+    doc.querySelector = (sel) => (sel === 'ytd-comments #contents' ? list : null);
+    const M = env.sandbox.window.__ytnfMobile;
+    M.watchPass();
+    assert.ok(!threads[4]._classes.has('ytnf-c-hidden'), 'fifth comment visible');
+    assert.ok(threads[5]._classes.has('ytnf-c-hidden'), 'sixth comment capped');
+    assert.ok(threads[6]._classes.has('ytnf-c-hidden'), 'seventh comment capped');
+    const toggle = threads[0].children.find((c) => c.dataset && c.dataset.ytnfCtoggle);
+    assert.ok(toggle, 'fold toggle added to a visible comment');
+    const showAll = list.children.find((c) => c.dataset && c.dataset.ytnfShowAll);
+    assert.ok(showAll, 'show-all row present');
+    toggle.click();
+    assert.ok(threads[0]._classes.has('ytnf-c-collapsed'), 'comment folds shut');
+    toggle.click();
+    assert.ok(!threads[0]._classes.has('ytnf-c-collapsed'), 'comment unfolds');
+    showAll.click();
+    assert.ok(!threads[5]._classes.has('ytnf-c-hidden'), 'show-all restores the rest');
+    assert.strictEqual(M.scale(), 980 / 402 > 3 ? 3 : 980 / 402, 'page scale reported');
+    console.log('PASS 85 comments: top five, foldable, show-all restores');
+  }
+
+  console.log('ALL 84 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

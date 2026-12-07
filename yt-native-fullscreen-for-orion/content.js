@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.34.0';
+  var VERSION = '2.35.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -390,7 +390,23 @@
     // push the recommendations around. (The rail SIZING
     // rules from v2.26 stay reverted — Kurt, v2.33/v2.34.)
     MS + 'ytd-comments.ytnf-tab-hide{display:none!important}' +
-    MS + 'ytd-watch-next-video-renderer.ytnf-tab-hide{display:none!important}';
+    MS + 'ytd-watch-next-video-renderer.ytnf-tab-hide{display:none!important}' +
+    // Recommended rail sizing — restored in v2.35 to its
+    // v2.29 form (the last state Kurt saw working).
+    MS + 'ytd-watch-next-video-renderer ytd-compact-video-renderer,' +
+    MS + 'ytd-watch-next-video-renderer ytd-compact-radio-renderer,' +
+    MS + 'ytd-watch-next-video-renderer ytd-compact-playlist-renderer{' +
+    'margin-bottom:calc(10px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%!important;' +
+    'width:44%!important;max-width:44%!important}' +
+    MS + 'ytd-watch-next-video-renderer ytd-thumbnail{width:100%!important;height:auto!important}' +
+    MS + 'ytd-watch-next-video-renderer ytd-thumbnail img{width:100%!important;height:auto!important}' +
+    MS + 'ytd-watch-next-video-renderer #video-title{' +
+    'font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
+    MS + 'ytd-watch-next-video-renderer ytd-channel-name{' +
+    'font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    MS + 'ytd-watch-next-video-renderer #metadata-line{' +
+    'font-size:calc(12.5px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}';
   var mobileStyleEl = null;
   var mobileWired = false;
   function mobileSmallScreen() {
@@ -639,8 +655,6 @@
     if (MTAB.videoId !== CAP.videoId) {
       MTAB.videoId = CAP.videoId;
       MTAB.tab = 'related';
-      MTAB.relMoved = false;
-      MTAB.relHome = null;
     }
     var commentsEl = null;
     try { commentsEl = document.querySelector('ytd-comments#comments'); } catch (e) {}
@@ -706,6 +720,18 @@
       '#avatar-link yt-img-shadow{width:calc(40px*var(--ytnf-page-scale,1))!important;height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-grid-video-renderer':
       '#video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
+    'ytd-compact-video-renderer':
+      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      'ytd-thumbnail{width:100%!important;height:auto!important}' +
+      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
+    'ytd-compact-radio-renderer':
+      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      'ytd-thumbnail{width:100%!important;height:auto!important}' +
+      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
+    'ytd-compact-playlist-renderer':
+      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      'ytd-thumbnail{width:100%!important;height:auto!important}' +
+      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
     'ytd-channel-name':
       '#text{font-size:calc(14px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
     'ytd-video-meta-block':
@@ -722,6 +748,11 @@
       '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-text-inline-expander':
       '#content{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
+    'yt-lockup-view-model':
+      '.yt-lockup-view-model__content-image{flex:0 0 44%!important;width:44%!important;max-width:44%!important}',
+    'yt-lockup-metadata-view-model':
+      '.yt-lockup-metadata-view-model__title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
+      '.yt-lockup-metadata-view-model__metadata{font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
     // v2.29: the attributed-string text runs the
     // description and metadata lines are built from.
     'yt-attributed-string':
@@ -729,33 +760,25 @@
     'ytd-video-owner-renderer':
       '#owner-sub-count{font-size:calc(13px*var(--ytnf-page-scale,1))!important}'
   };
+  var MSHADOW_DONE = new WeakSet();
   function mobileShadowInject(host, css) {
+    // v2.35: restored to the v2.29 form (inject once per
+    // shadow root, tracked in a WeakSet) at Kurt's
+    // direction — v2.29 is the last build where he saw the
+    // Recommended section working, and the v2.30
+    // re-injection rewrite shipped in the same build where
+    // it stopped. (The v2.30 recycling theory is noted in
+    // git history; his on-device result governs.)
     var root = null;
     try { root = host.shadowRoot; } catch (e) {}
     if (!root || typeof root.appendChild !== 'function') return;
-    // v2.30: the DOM is the ONLY source of truth here. A
-    // WeakSet of done roots was a real bug: YouTube recycles
-    // renderer elements (the rail especially, across SPA
-    // navigations) and re-stamps their shadow content,
-    // wiping our style while the root object stays the
-    // same — the set then blocked re-injection forever and
-    // the rail stayed stock. If our style is not IN the
-    // root right now, inject it.
-    var found = false;
-    try { found = !!root.querySelector('style[data-ytnf-mshadow]'); } catch (e) {}
-    if (!found && root.children) {
-      for (var i = 0; i < root.children.length; i++) {
-        var c = root.children[i];
-        if (c && (c._ytnfM || (c.tagName === 'STYLE' && c.getAttribute &&
-            c.getAttribute('data-ytnf-mshadow')))) { found = true; break; }
-      }
-    }
-    if (found) return;
+    try { if (MSHADOW_DONE.has(root)) return; } catch (e) {}
     var st = document.createElement('style');
     try { st.setAttribute('data-ytnf-mshadow', '1'); } catch (e) {}
     try { st._ytnfM = 1; } catch (e) {}
     st.textContent = css;
     try { root.appendChild(st); } catch (e) {}
+    try { MSHADOW_DONE.add(root); } catch (e) {}
   }
   /* v2.29: the sweep is RECURSIVE. On Kurt's build the
    * Recommended rail's items are not reachable from the
@@ -815,7 +838,8 @@
    * which components his build actually uses. */
   var mobileDiagLoggedFor = '';
   function mobileDiagInfo() {
-    var tags = ['ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox',
+    var tags = ['ytd-compact-video-renderer', 'yt-lockup-view-model',
+      'ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox',
       'ytd-text-inline-expander', 'yt-attributed-string'];
     var parts = [];
     var any = false;

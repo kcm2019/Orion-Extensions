@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.34.0');
+    assert.strictEqual(mf.version, '2.35.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.35.0', update_link: 'https://example.com/yt-2.35.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.36.0', update_link: 'https://example.com/yt-2.36.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.35.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.36.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.34.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.35.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2500,8 +2500,8 @@ const okFetch = (env) => (u) => {
       'masthead variable and container stay in sync (v2.29 desync clipped the bar)');
     assert.ok(!sheet226.includes('yt-chip-cloud-chip-renderer{min-height:calc(40px'),
       'the chip-stretching min-height rule is gone');
-    assert.ok(!sheet226.includes('a#thumbnail{flex:0 0 44%'),
-      'v2.34: rail sizing rules stay reverted');
+    assert.ok(sheet226.includes('ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%'),
+      'recommended thumbnails take 44% of the row (v2.29 form, restored in v2.35)');
     assert.ok(sheet226.includes('ytd-rich-item-renderer #metadata-line'),
       'home metadata line scales too');
     console.log('PASS 84 mobile layout activates on a small screen (desktop viewport)');
@@ -2723,11 +2723,12 @@ const okFetch = (env) => (u) => {
     console.log('PASS 89 sweep reaches items nested inside other shadow roots');
   }
 
-  // 90. v2.30 re-injection (the v2.31 rail fix): a shadow
-  // root whose style was wiped (recycled element) gets it
-  // re-injected — the DOM, not a WeakSet, is the truth.
-  // (The v2.30 rail block-scaler was removed in v2.31: it
-  // emptied the rail on Kurt's build.)
+  // 90. v2.35 restores the v2.29 injection semantics
+  // (Kurt: restore the Recommended section to the last
+  // state he saw working): inject ONCE per shadow root,
+  // tracked by a WeakSet — a wiped root is NOT re-injected.
+  // (The v2.30 DOM-truth rewrite shipped in the build
+  // where the rail stopped working on his device.)
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
@@ -2754,9 +2755,9 @@ const okFetch = (env) => (u) => {
       'style injected');
     root.children.length = 0; // YouTube re-stamps the element
     M.shadowSweep();
-    assert.strictEqual(root.children.filter((c) => c.tagName === 'STYLE').length, 1,
-      'style re-injected after the wipe');
-    console.log('PASS 90 shadow re-injection after element recycling');
+    assert.strictEqual(root.children.filter((c) => c.tagName === 'STYLE').length, 0,
+      'v2.29 semantics: no re-injection after a wipe (WeakSet)');
+    console.log('PASS 90 v2.29 inject-once semantics restored');
   }
 
   console.log('ALL 89 TESTS PASS');

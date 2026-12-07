@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.30.0');
+    assert.strictEqual(mf.version, '2.31.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.31.0', update_link: 'https://example.com/yt-2.31.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.32.0', update_link: 'https://example.com/yt-2.32.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.31.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.32.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.30.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.31.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2726,10 +2726,11 @@ const okFetch = (env) => (u) => {
     console.log('PASS 89 sweep reaches items nested inside other shadow roots');
   }
 
-  // 90. v2.30 rail scaler + re-injection: the rail host is
-  // width-compensated and zoomed as one block; and a shadow
+  // 90. v2.30 re-injection (the v2.31 rail fix): a shadow
   // root whose style was wiped (recycled element) gets it
   // re-injected — the DOM, not a WeakSet, is the truth.
+  // (The v2.30 rail block-scaler was removed in v2.31: it
+  // emptied the rail on Kurt's build.)
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
@@ -2739,18 +2740,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const doc = env.sandbox.document;
-    const rail = doc.createElement('ytd-watch-next-video-renderer');
-    const realQS = doc.querySelector.bind(doc);
-    doc.querySelector = (sel) =>
-      sel === 'ytd-watch-next-video-renderer' ? rail : realQS(sel);
     const M = env.sandbox.window.__ytnfMobile;
-    M.railScale();
-    const wPct = parseFloat(rail.style.width);
-    assert.ok(wPct > 48 && wPct < 56, 'rail width compensated for the scale (got ' + rail.style.width + ')');
-    assert.ok(parseFloat(rail.style.zoom) > 1.8, 'rail zoom set (got ' + rail.style.zoom + ')');
-    M.railRestore();
-    assert.strictEqual(rail.style.width, '', 'rail restore clears the width');
-    // Re-injection after a wipe:
     const compact = doc.createElement('ytd-compact-video-renderer');
     const root = {
       children: [],
@@ -2769,7 +2759,7 @@ const okFetch = (env) => (u) => {
     M.shadowSweep();
     assert.strictEqual(root.children.filter((c) => c.tagName === 'STYLE').length, 1,
       'style re-injected after the wipe');
-    console.log('PASS 90 rail scaler + shadow re-injection after recycling');
+    console.log('PASS 90 shadow re-injection after element recycling');
   }
 
   console.log('ALL 89 TESTS PASS');

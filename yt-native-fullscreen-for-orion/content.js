@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.30.0';
+  var VERSION = '2.31.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -917,53 +917,13 @@
       if (guide && guide.style) guide.style.display = '';
     } catch (e) {}
   }
-  /* v2.30 — the rail scaler (Kurt: focus here). Whatever
-   * the per-item styles manage, the whole Recommended rail
-   * is ALSO scaled as one block, with the same verified
-   * mechanism as the player overlay: zoom first, measure
-   * the rendered width against the column it should fill,
-   * and if zoom was ignored fall back to a transform with
-   * a compensating bottom margin. This scales everything
-   * inside the rail at once — thumbnails, titles, chips —
-   * shadow DOM included, because it acts on the host box. */
-  var railScaledEl = null;
-  function mobileRailScale() {
-    if (!mobileWanted()) return;
-    var rail = null;
-    try { rail = document.querySelector('ytd-watch-next-video-renderer'); } catch (e) {}
-    if (!rail || !rail.style) return;
-    var k = pageScale() * 0.78;
-    if (!(k > 1.05)) return;
-    railScaledEl = rail;
-    try {
-      rail.style.width = (100 / k) + '%';
-      rail.style.zoom = String(Math.round(k * 100) / 100);
-      rail.style.transform = '';
-      rail.style.marginBottom = '';
-      var rendered = 0, parentW = 0;
-      try { rendered = rail.getBoundingClientRect().width; } catch (e) {}
-      try { parentW = rail.parentElement ? rail.parentElement.clientWidth : 0; } catch (e) {}
-      if (parentW && rendered && rendered < parentW * 0.9) {
-        // Zoom ignored on this element too — transform path.
-        rail.style.zoom = '';
-        rail.style.transformOrigin = '0 0';
-        rail.style.transform = 'scale(' + (Math.round(k * 100) / 100) + ')';
-        var h = 0;
-        try { h = rail.offsetHeight; } catch (e) {}
-        if (h) rail.style.marginBottom = Math.round(h * (k - 1)) + 'px';
-      }
-    } catch (e) {}
-  }
-  function mobileRailRestore() {
-    if (!railScaledEl) return;
-    try {
-      railScaledEl.style.width = '';
-      railScaledEl.style.zoom = '';
-      railScaledEl.style.transform = '';
-      railScaledEl.style.marginBottom = '';
-    } catch (e) {}
-    railScaledEl = null;
-  }
+  /* v2.30's rail block-scaler was REMOVED in v2.31: on
+   * Kurt's build it left the Recommended tab completely
+   * empty (the width/zoom compensation on the rail host
+   * broke the rail's own rendering). The per-item shadow
+   * styles — with the re-injection fix — are the mechanism;
+   * no more host-box scaling of YouTube's containers. */
+  function mobileRailRestore() {}
   var mobileGuideWired = false;
   function mobileGuideWire() {
     if (mobileGuideWired) return;
@@ -999,7 +959,6 @@
       }
     } catch (e) {}
     mobileWatchPass();
-    mobileRailScale();
     mobileShadowSweep();
     mobileGuidePass();
     try {
@@ -1029,8 +988,6 @@
       watchPass: mobileWatchPass,
       shadowSweep: mobileShadowSweep,
       guidePass: mobileGuidePass,
-      railScale: mobileRailScale,
-      railRestore: mobileRailRestore,
       gridInfo: mobileGridInfo,
       scale: pageScale,
       on: function () {

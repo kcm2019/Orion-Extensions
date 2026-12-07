@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.26.0');
+    assert.strictEqual(mf.version, '2.27.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.27.0', update_link: 'https://example.com/yt-2.27.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.28.0', update_link: 'https://example.com/yt-2.28.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.27.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.28.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.26.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.27.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2587,5 +2587,49 @@ const okFetch = (env) => (u) => {
     console.log('PASS 85 watch tabs: Recommended default, tabs swap the sections');
   }
 
-  console.log('ALL 84 TESTS PASS');
+  // 86. v2.27 shadow sweep: the sizing styles land INSIDE
+  // the components' shadow roots (page CSS cannot reach
+  // them), exactly once per root, and only while the
+  // mobile layer is wanted.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const mkShadowHost = (tag) => {
+      const el = doc.createElement(tag);
+      const root = {
+        children: [],
+        appendChild(c) { this.children.push(c); c._parent = this; return c; },
+        querySelector() { return null; },
+      };
+      el.shadowRoot = root;
+      return { el, root };
+    };
+    const rich = mkShadowHost('ytd-rich-item-renderer');
+    const compact = mkShadowHost('ytd-compact-video-renderer');
+    const byTag = {
+      'ytd-rich-item-renderer': [rich.el],
+      'ytd-compact-video-renderer': [compact.el],
+    };
+    doc.querySelectorAll = (sel) => byTag[sel] || [];
+    const M = env.sandbox.window.__ytnfMobile;
+    M.shadowSweep();
+    const richStyles = rich.root.children.filter((c) => c.tagName === 'STYLE');
+    assert.strictEqual(richStyles.length, 1, 'one style injected into the rich item shadow root');
+    assert.ok(richStyles[0].textContent.includes('#video-title'), 'rich shadow style carries the title rule');
+    const compactStyles = compact.root.children.filter((c) => c.tagName === 'STYLE');
+    assert.strictEqual(compactStyles.length, 1, 'one style injected into the compact shadow root');
+    assert.ok(compactStyles[0].textContent.includes('44%'), 'compact shadow style carries the thumbnail rule');
+    M.shadowSweep();
+    assert.strictEqual(rich.root.children.filter((c) => c.tagName === 'STYLE').length, 1,
+      'a second sweep does not duplicate the style');
+    console.log('PASS 86 shadow sweep injects sizing styles into component shadow roots');
+  }
+
+  console.log('ALL 85 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

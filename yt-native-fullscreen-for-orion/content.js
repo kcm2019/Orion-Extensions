@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.26.0';
+  var VERSION = '2.27.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -679,6 +679,84 @@
     } catch (e) { return null; }
   }
   var mobileGridLoggedFor = '';
+  /* ---- v2.27: shadow-root style sweep ----
+   * Why v2.26's bigger text changed nothing in most places:
+   * the titles, thumbnails and metadata live inside the
+   * components' SHADOW roots, which page CSS cannot reach —
+   * only the host elements themselves responded (the chips,
+   * the watch title h1). The fix uses the same door as the
+   * below-player glass: a <style> injected into each
+   * component's shadow root. Custom properties inherit
+   * through shadow boundaries, so --ytnf-page-scale keeps
+   * working inside. The sweep re-runs on the pass cadence
+   * and skips roots that already carry our style, so cards
+   * loaded on scroll get picked up. */
+  var MSHADOW = {
+    'ytd-rich-item-renderer':
+      '#video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+      '#avatar-link yt-img-shadow{width:calc(40px*var(--ytnf-page-scale,1))!important;height:calc(40px*var(--ytnf-page-scale,1))!important}',
+    'ytd-grid-video-renderer':
+      '#video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
+    'ytd-compact-video-renderer':
+      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      'ytd-thumbnail{width:100%!important;height:auto!important}' +
+      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
+    'ytd-compact-radio-renderer':
+      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      'ytd-thumbnail{width:100%!important;height:auto!important}' +
+      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
+    'ytd-compact-playlist-renderer':
+      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      'ytd-thumbnail{width:100%!important;height:auto!important}' +
+      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
+    'ytd-channel-name':
+      '#text{font-size:calc(14px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
+    'ytd-video-meta-block':
+      '#metadata-line{font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
+    'ytd-thumbnail':
+      '#time-status{font-size:calc(12px*var(--ytnf-page-scale,1))!important}',
+    'ytd-masthead':
+      '#container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
+      'yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;height:calc(44px*var(--ytnf-page-scale,1))!important}',
+    'ytd-searchbox':
+      '#search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
+      '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',
+    'ytd-text-inline-expander':
+      '#content{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}'
+  };
+  var MSHADOW_DONE = null;
+  try { MSHADOW_DONE = new WeakSet(); } catch (e) {}
+  function mobileShadowInject(host, css) {
+    var root = null;
+    try { root = host.shadowRoot; } catch (e) {}
+    if (!root || typeof root.appendChild !== 'function') return;
+    if (MSHADOW_DONE && MSHADOW_DONE.has(root)) return;
+    var found = false;
+    try { found = !!root.querySelector('style[data-ytnf-mshadow]'); } catch (e) {}
+    if (!found && root.children) {
+      for (var i = 0; i < root.children.length; i++) {
+        var c = root.children[i];
+        if (c && c.tagName === 'STYLE' && c.getAttribute &&
+            c.getAttribute('data-ytnf-mshadow')) { found = true; break; }
+      }
+    }
+    if (found) { if (MSHADOW_DONE) MSHADOW_DONE.add(root); return; }
+    var st = document.createElement('style');
+    try { st.setAttribute('data-ytnf-mshadow', '1'); } catch (e) {}
+    st.textContent = css;
+    try { root.appendChild(st); if (MSHADOW_DONE) MSHADOW_DONE.add(root); } catch (e) {}
+  }
+  function mobileShadowSweep() {
+    if (!mobileWanted()) return;
+    for (var tag in MSHADOW) {
+      var hosts = null;
+      try { hosts = document.querySelectorAll(tag); } catch (e) {}
+      if (!hosts) continue;
+      for (var i = 0; i < hosts.length; i++) {
+        if (hosts[i]) mobileShadowInject(hosts[i], MSHADOW[tag]);
+      }
+    }
+  }
   function mobilePass() {
     mobileRefreshClass();
     if (!mobileWanted()) return;
@@ -702,6 +780,7 @@
       }
     } catch (e) {}
     mobileWatchPass();
+    mobileShadowSweep();
   }
   var mobileTimerOn = false;
   function mobileTimerStart() {
@@ -717,6 +796,7 @@
       refresh: mobileRefreshClass,
       pass: mobilePass,
       watchPass: mobileWatchPass,
+      shadowSweep: mobileShadowSweep,
       gridInfo: mobileGridInfo,
       scale: pageScale,
       on: function () {

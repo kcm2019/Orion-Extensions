@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.27.0');
+    assert.strictEqual(mf.version, '2.28.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.28.0', update_link: 'https://example.com/yt-2.28.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.29.0', update_link: 'https://example.com/yt-2.29.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.28.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.29.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.27.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.28.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2527,8 +2527,9 @@ const okFetch = (env) => (u) => {
     env.sandbox.fetch = okFetch(env);
     vm.runInContext(src, env.sandbox);
     await flush();
-    assert.ok(!env.injected.join('\n').includes('ytd-rich-grid-items-per-row'),
-      'no mobile sheet when the pref is off');
+    // v2.28: the layer applies at boot on the default prefs,
+    // then the stored pref (off) tears it back down when the
+    // prefs land — the end state is what matters.
     assert.ok(!env.sandbox.window.__ytnfMobile.on(), 'sheet off with pref off');
     console.log('PASS 84b mobile layout respects the off pref');
   }
@@ -2631,5 +2632,65 @@ const okFetch = (env) => (u) => {
     console.log('PASS 86 shadow sweep injects sizing styles into component shadow roots');
   }
 
-  console.log('ALL 85 TESTS PASS');
+  // 87. v2.28 guide: hidden while docked, shown while it is
+  // the slide-over drawer (scrim visible) — the drawer must
+  // never open blank.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const guide = doc.createElement('ytd-guide-renderer');
+    const scrim = doc.createElement('div');
+    const realQS = doc.querySelector.bind(doc);
+    doc.querySelector = (sel) => {
+      if (sel.includes('ytd-guide-renderer')) return guide;
+      if (sel.includes('#scrim')) return scrim;
+      return realQS(sel);
+    };
+    const M = env.sandbox.window.__ytnfMobile;
+    M.guidePass();
+    assert.strictEqual(guide.style.display, 'none', 'docked guide hidden');
+    scrim.style.opacity = '1';
+    M.guidePass();
+    assert.strictEqual(guide.style.display, '', 'drawer open -> guide shown');
+    console.log('PASS 87 guide hidden docked, shown in the drawer');
+  }
+
+  // 88. v2.28 float overlay scale: inside a small floating
+  // window the overlay scales by the window's share of the
+  // viewport (and may shrink below 1), not by the page
+  // factor that scrambled it.
+  {
+    const video = makeVideo();
+    const env = makeEnv({
+      video, playerResponse: captionPR([ytTrack('en', '', 'English')]),
+      initialPrefs: { floatGeom: { x: 0, y: 0, w: 280 } },
+    });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    const pageHost = makeEl('div');
+    pageHost.appendChild(env.player);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    env.sandbox.document.querySelector = () => null;
+    const F = env.sandbox.window.__ytnfFloat;
+    F.enter();
+    assert.strictEqual(F.state().active, true, 'float active');
+    assert.strictEqual(F.state().w, 280, 'persisted width honoured');
+    const root = env.player.children.find((c) => c.id === 'ytnf-apple');
+    assert.ok(root, 'overlay root present in the floated player');
+    const wPct = parseFloat(root.style.width);
+    assert.ok(wPct > 130 && wPct < 160,
+      'overlay root widened for a sub-1 scale (got ' + root.style.width + ')');
+    F.exit(false);
+    console.log('PASS 88 overlay scales to the floating window size');
+  }
+
+  console.log('ALL 87 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

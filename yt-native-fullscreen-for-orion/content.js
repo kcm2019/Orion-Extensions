@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.27.0';
+  var VERSION = '2.28.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -315,8 +315,13 @@
     'margin-left:0!important;margin-right:0!important;padding-right:0!important}' +
     MS + 'ytd-watch-flexy #secondary{margin-top:16px!important}' +
     // B: the docked sidebar goes away; content takes the width.
+    // v2.28: the mini guide (icon rail) is always safe to
+    // hide, but ytd-guide-renderer is BOTH the docked sidebar
+    // and the slide-over drawer — hiding it in CSS left the
+    // drawer blank (Kurt). The guide is now hidden from JS
+    // (mobileGuidePass), which unhides it while the drawer
+    // is open.
     MS + 'ytd-mini-guide-renderer{display:none!important}' +
-    MS + 'ytd-guide-renderer{display:none!important}' +
     MS + '#page-manager{margin-left:0!important}' +
     // C: real touch targets and readable titles. Sizes run
     // through --ytnf-page-scale (v2.23): in desktop mode the
@@ -452,9 +457,25 @@
     var on = false;
     try { on = document.documentElement.classList.contains('ytnf-mobile'); } catch (e) {}
     var k = on ? pageScale() * 0.78 : 1;
+    // v2.28: inside the floating mini player the overlay was
+    // scaled by the PAGE factor, so in a small window the
+    // controls overflowed and piled up (Kurt: "scrambled").
+    // While floating, scale by the window's share of the
+    // viewport instead, and allow shrinking below 1.
+    var floating = false;
+    try { floating = !!(typeof FLOAT !== 'undefined' && FLOAT && FLOAT.active); } catch (e) {}
+    if (floating) {
+      var iw = 0;
+      try { iw = window.innerWidth || 0; } catch (e) {}
+      var fw = 0;
+      try { fw = FLOAT.w || (FLOAT.wrap && FLOAT.wrap.clientWidth) || 0; } catch (e) {}
+      var pk = pageScale();
+      k = (iw && fw) ? pk * (fw / iw) : pk;
+      k = Math.max(0.4, Math.min(pk * 0.95, k));
+    }
     AUI.uiScale = k;
     try {
-      if (k > 1.05) {
+      if (k > 1.05 || (floating && k < 0.95)) {
         root.style.width = (100 / k) + '%';
         root.style.height = (100 / k) + '%';
         root.style.right = 'auto';
@@ -504,6 +525,7 @@
         }
         mobileRefreshClass();
         mobileTimerStart();
+        mobileGuideWire();
         log('mobile layout: screen ' +
           (typeof screen !== 'undefined' && screen ? screen.width + 'x' + screen.height : '?') +
           ', innerWidth ' + (window.innerWidth || '?') +
@@ -511,6 +533,7 @@
       } else {
         if (mobileStyleEl) { mobileStyleEl.remove(); mobileStyleEl = null; }
         mobileRestoreTabs();
+        mobileGuideRestore();
         try { document.documentElement.classList.remove('ytnf-mobile'); } catch (e) {}
         applyOverlayScale();
         log('mobile layout layer off');
@@ -717,7 +740,9 @@
       '#time-status{font-size:calc(12px*var(--ytnf-page-scale,1))!important}',
     'ytd-masthead':
       '#container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
-      'yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;height:calc(44px*var(--ytnf-page-scale,1))!important}',
+      'yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;height:calc(44px*var(--ytnf-page-scale,1))!important}' +
+      '#logo yt-icon{height:calc(20px*var(--ytnf-page-scale,1))!important;width:calc(90px*var(--ytnf-page-scale,1))!important}' +
+      'ytd-button-renderer button{font-size:calc(14px*var(--ytnf-page-scale,1))!important;min-height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-searchbox':
       '#search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
       '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',
@@ -757,6 +782,52 @@
       }
     }
   }
+  /* v2.28 — the guide: hidden while docked, SHOWN while it
+   * is the slide-over drawer. The drawer state is read from
+   * the app's scrim (visible only while the drawer is open);
+   * any of its signals counts. Runs on the pass cadence, and
+   * a capture click listener re-checks within ~100ms of a
+   * tap so the menu is never blank while it animates in. */
+  function mobileDrawerOpen() {
+    try {
+      var scrim = document.querySelector('ytd-app #scrim, #scrim.ytd-app, ytd-app > #scrim');
+      if (!scrim) return false;
+      if (scrim.classList && scrim.classList.contains('visible')) return true;
+      if (scrim.style && scrim.style.opacity === '1') return true;
+      if (typeof getComputedStyle === 'function') {
+        var op = parseFloat(getComputedStyle(scrim).opacity || '0');
+        if (op > 0.05) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  function mobileGuidePass() {
+    if (!mobileWanted()) return;
+    var guide = null;
+    try { guide = document.querySelector('ytd-guide-renderer'); } catch (e) {}
+    if (!guide || !guide.style) return;
+    try {
+      guide.style.display = mobileDrawerOpen() ? '' : 'none';
+    } catch (e) {}
+  }
+  function mobileGuideRestore() {
+    try {
+      var guide = document.querySelector('ytd-guide-renderer');
+      if (guide && guide.style) guide.style.display = '';
+    } catch (e) {}
+  }
+  var mobileGuideWired = false;
+  function mobileGuideWire() {
+    if (mobileGuideWired) return;
+    mobileGuideWired = true;
+    try {
+      document.addEventListener('click', function () {
+        if (!mobileWanted()) return;
+        try { setTimeout(mobileGuidePass, 80); } catch (e) {}
+        try { setTimeout(mobileGuidePass, 350); } catch (e) {}
+      }, true);
+    } catch (e) {}
+  }
   function mobilePass() {
     mobileRefreshClass();
     if (!mobileWanted()) return;
@@ -781,6 +852,7 @@
     } catch (e) {}
     mobileWatchPass();
     mobileShadowSweep();
+    mobileGuidePass();
   }
   var mobileTimerOn = false;
   function mobileTimerStart() {
@@ -797,6 +869,7 @@
       pass: mobilePass,
       watchPass: mobileWatchPass,
       shadowSweep: mobileShadowSweep,
+      guidePass: mobileGuidePass,
       gridInfo: mobileGridInfo,
       scale: pageScale,
       on: function () {
@@ -805,6 +878,20 @@
       },
     };
   } catch (e) {}
+
+  /* v2.28 — first boot: apply the layer NOW, on the default
+   * prefs, instead of waiting for the storage round-trip
+   * inside loadPrefs. On a cold Home load YouTube lays the
+   * grid out before the prefs arrive, and by the time the
+   * layer landed the grid had already measured itself at
+   * desktop density — it only fixed itself on the next SPA
+   * navigation (Kurt). If the stored pref says the layer is
+   * off, loadPrefs' own applyMobileLayout call tears this
+   * back down a moment later. Two early passes catch the
+   * grid while it is still measuring. */
+  try { applyMobileLayout(); } catch (e) {}
+  try { setTimeout(function () { try { mobilePass(); } catch (e) {} }, 300); } catch (e) {}
+  try { setTimeout(function () { try { mobilePass(); } catch (e) {} }, 1000); } catch (e) {}
 
   /* ================================================================
    * Feature 1: fullscreen -> iOS native player
@@ -1658,6 +1745,8 @@
     st.top = FLOAT.y + 'px';
     st.width = FLOAT.w + 'px';
     st.height = floatH() + 'px';
+    // v2.28: the overlay scale follows the window size.
+    try { applyOverlayScale(); } catch (e) {}
   }
   function floatGeomSave() {
     PREFS.floatGeom = {

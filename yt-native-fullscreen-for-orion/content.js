@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.33.0';
+  var VERSION = '2.34.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -384,10 +384,13 @@
     MS + 'ytd-watch-metadata #actions-inner yt-button-shape button{' +
     'min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-comments #content-text{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.5!important}' +
-    MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}';
-    // (The v2.24 watch tabs and the v2.26 rail sizing rules
-    // that used to sit here were removed in v2.33 — Kurt's
-    // revert. The watch page below the player is stock.)
+    MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}' +
+    // Watch tabs: the hidden section is display:none, so
+    // comment continuations loading underneath can never
+    // push the recommendations around. (The rail SIZING
+    // rules from v2.26 stay reverted — Kurt, v2.33/v2.34.)
+    MS + 'ytd-comments.ytnf-tab-hide{display:none!important}' +
+    MS + 'ytd-watch-next-video-renderer.ytnf-tab-hide{display:none!important}';
   var mobileStyleEl = null;
   var mobileWired = false;
   function mobileSmallScreen() {
@@ -519,6 +522,7 @@
           ' -> ' + (mobileWanted() ? 'active' : 'standby (wide window)'));
       } else {
         if (mobileStyleEl) { mobileStyleEl.remove(); mobileStyleEl = null; }
+        mobileRestoreTabs();
         mobileGuideRestore();
         try { document.documentElement.classList.remove('ytnf-mobile'); } catch (e) {}
         applyOverlayScale();
@@ -526,13 +530,135 @@
       }
     } catch (e) {}
   }
-  /* ---- watch-page tabs: REMOVED in v2.33 (Kurt: revert) ----
-   * The v2.24 Recommended | Comments tabs (rail custody,
-   * tab bar, reconcile, watchdog) never worked reliably on
-   * his build — the rail ended up small, then empty. The
-   * watch page below the player is stock YouTube again:
-   * no moving the rail, no hiding sections, no rail styles.
-   * Everything else in the mobile layer stays. */
+  /* (The v2.33 removal note that used to sit here is
+   * superseded: v2.34 restored the tabs — see the tab
+   * block below. Only the rail SCALING stayed reverted.) */
+  /* ---- watch-page tabs — Recommended | Comments ----
+   * Restored in v2.34 at Kurt's correction: the tabs were
+   * never the problem — the RAIL SCALING attempts were
+   * (reverted in v2.33, kept out here). This is the plain
+   * v2.24 tab system: the related rail moves beside the
+   * comments under a segmented bar, the inactive section
+   * is display:none, Recommended is the default tab, and
+   * everything is restored when the layer turns off. The
+   * rail itself is stock size — no sizing styles, no
+   * custody tricks beyond the one move. Skipped while a
+   * queue/playlist panel occupies the sidebar. */
+  var MTAB = { videoId: null, tab: 'related', relHome: null, relMoved: false, bar: null };
+  function mParent(el) { return el ? (el.parentNode || el._parent || null) : null; }
+  function mobileFindRel() {
+    return document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]') ||
+      document.querySelector('#secondary ytd-watch-next-video-renderer');
+  }
+  function mobileTabBar(commentsEl) {
+    if (MTAB.bar && mParent(MTAB.bar)) return MTAB.bar;
+    var bar = document.createElement('div');
+    bar.id = 'ytnf-watch-tabs';
+    bar.style.cssText = 'display:flex;gap:8px;margin:16px 0 8px;padding:0 2px;';
+    [['related', 'Recommended'], ['comments', 'Comments']].forEach(function (pair) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.ytnfTab = pair[0];
+      b.textContent = pair[1];
+      b.style.cssText =
+        'flex:1 1 0;cursor:pointer;border-radius:999px;' +
+        'border:1px solid rgba(128,128,128,.45);background:transparent;' +
+        'padding:calc(10px*var(--ytnf-page-scale,1)) 0;' +
+        'font-size:calc(15.5px*var(--ytnf-page-scale,1));';
+      b.addEventListener('click', function () {
+        MTAB.tab = pair[0];
+        mobileApplyTabs();
+      });
+      bar.appendChild(b);
+    });
+    var host = mParent(commentsEl);
+    if (host) host.insertBefore(bar, commentsEl);
+    MTAB.bar = bar;
+    return bar;
+  }
+  function mobileApplyTabs() {
+    var commentsEl = null;
+    var rel = null;
+    try {
+      commentsEl = document.querySelector('ytd-comments#comments');
+      rel = mobileFindRel();
+    } catch (e) {}
+    if (commentsEl) {
+      if (MTAB.tab === 'comments') commentsEl.classList.remove('ytnf-tab-hide');
+      else commentsEl.classList.add('ytnf-tab-hide');
+    }
+    if (rel) {
+      if (MTAB.tab === 'related') rel.classList.remove('ytnf-tab-hide');
+      else rel.classList.add('ytnf-tab-hide');
+    }
+    if (MTAB.bar) {
+      var dark = true;
+      try { dark = pageTheme() !== 'light'; } catch (e) {}
+      for (var i = 0; i < MTAB.bar.children.length; i++) {
+        var b = MTAB.bar.children[i];
+        var active = b.dataset && b.dataset.ytnfTab === MTAB.tab;
+        if (active) {
+          b.style.background = dark ? '#f1f1f1' : '#0f0f0f';
+          b.style.color = dark ? '#0f0f0f' : '#ffffff';
+          b.style.borderColor = 'transparent';
+        } else {
+          b.style.background = dark ? 'rgba(255,255,255,.13)' : 'rgba(0,0,0,.07)';
+          b.style.color = dark ? '#ffffff' : '#0f0f0f';
+          b.style.borderColor = dark ? 'rgba(255,255,255,.28)' : 'rgba(0,0,0,.20)';
+        }
+        b.style.fontWeight = active ? '700' : '600';
+      }
+    }
+  }
+  function mobileRestoreTabs() {
+    if (MTAB.bar) { try { MTAB.bar.remove(); } catch (e) {} MTAB.bar = null; }
+    var rel = null;
+    var commentsEl = null;
+    try {
+      rel = mobileFindRel();
+      commentsEl = document.querySelector('ytd-comments#comments');
+    } catch (e) {}
+    if (commentsEl) commentsEl.classList.remove('ytnf-tab-hide');
+    if (rel) {
+      rel.classList.remove('ytnf-tab-hide');
+      if (MTAB.relMoved && MTAB.relHome && MTAB.relHome.parent) {
+        try {
+          var home = MTAB.relHome;
+          if (home.next && mParent(home.next) === home.parent) home.parent.insertBefore(rel, home.next);
+          else home.parent.appendChild(rel);
+        } catch (e) {}
+      }
+      try { rel.removeAttribute('data-ytnf-moved'); } catch (e) {}
+    }
+    MTAB.relMoved = false;
+    MTAB.relHome = null;
+  }
+  function mobileWatchPass() {
+    if (!mobileWanted()) { mobileRestoreTabs(); return; }
+    if (!isWatchPage()) return;
+    if (MTAB.videoId !== CAP.videoId) {
+      MTAB.videoId = CAP.videoId;
+      MTAB.tab = 'related';
+      MTAB.relMoved = false;
+      MTAB.relHome = null;
+    }
+    var commentsEl = null;
+    try { commentsEl = document.querySelector('ytd-comments#comments'); } catch (e) {}
+    if (!commentsEl || !mParent(commentsEl)) return;
+    mobileTabBar(commentsEl);
+    try {
+      var hasPanel = !!document.querySelector('#secondary ytd-playlist-panel-renderer');
+      var rel = document.querySelector('#secondary ytd-watch-next-video-renderer');
+      if (!hasPanel && rel && !MTAB.relMoved) {
+        MTAB.relHome = { parent: mParent(rel), next: rel.nextSibling };
+        mParent(commentsEl).insertBefore(rel, commentsEl);
+        rel.setAttribute('data-ytnf-moved', '1');
+        MTAB.relMoved = true;
+        log('mobile watch: tabs up, recommendations beside the comments');
+      }
+    } catch (e) {}
+    mobileApplyTabs();
+  }
   function mobileGridInfo() {
     // What the grid actually did — read by the debug log so a
     // pasted log settles how this YouTube build lays out its
@@ -788,6 +914,7 @@
         }
       }
     } catch (e) {}
+    mobileWatchPass();
     mobileShadowSweep();
     mobileGuidePass();
     try {
@@ -816,6 +943,7 @@
       pass: mobilePass,
       shadowSweep: mobileShadowSweep,
       guidePass: mobileGuidePass,
+      watchPass: mobileWatchPass,
       gridInfo: mobileGridInfo,
       scale: pageScale,
       on: function () {

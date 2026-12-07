@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.31.0';
+  var VERSION = '2.32.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -562,7 +562,7 @@
    * restored when the layer turns off. Skipped while a
    * queue/playlist panel occupies the sidebar (the rail then
    * stays home and the tabs only govern the comments). */
-  var MTAB = { videoId: null, tab: 'related', relHome: null, relMoved: false, bar: null };
+  var MTAB = { videoId: null, tab: 'related', relHome: null, relMoved: false, bar: null, emptyStrikes: 0, healed: false };
   function mParent(el) { return el ? (el.parentNode || el._parent || null) : null; }
   function mobileFindRel() {
     return document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]') ||
@@ -664,23 +664,94 @@
     if (MTAB.videoId !== CAP.videoId) {
       MTAB.videoId = CAP.videoId;
       MTAB.tab = 'related';
+      // v2.32: the rail state is per-video. relMoved/relHome
+      // used to leak across SPA navigations, so on the next
+      // video the fresh rail was never moved (or an old
+      // page's husk was treated as the rail).
+      MTAB.relMoved = false;
+      MTAB.relHome = null;
+      MTAB.emptyStrikes = 0;
+      MTAB.healed = false;
     }
     var commentsEl = null;
     try { commentsEl = document.querySelector('ytd-comments#comments'); } catch (e) {}
     if (!commentsEl || !mParent(commentsEl)) return;
+    if (MTAB.healed) return;
     mobileTabBar(commentsEl);
     try {
       var hasPanel = !!document.querySelector('#secondary ytd-playlist-panel-renderer');
-      var rel = document.querySelector('#secondary ytd-watch-next-video-renderer');
-      if (!hasPanel && rel && !MTAB.relMoved) {
-        MTAB.relHome = { parent: mParent(rel), next: rel.nextSibling };
-        mParent(commentsEl).insertBefore(rel, commentsEl);
-        rel.setAttribute('data-ytnf-moved', '1');
-        MTAB.relMoved = true;
-        log('mobile watch: tabs up, recommendations beside the comments');
-      }
+      if (!hasPanel) mobileRailReconcile(commentsEl);
     } catch (e) {}
     mobileApplyTabs();
+    // v2.32 watchdog: if the rail we display stays empty
+    // (zero height) pass after pass, stop fighting — put
+    // everything back to stock for this video rather than
+    // showing the user a blank Recommended tab.
+    try {
+      var rel2 = mobileFindRel();
+      if (rel2 && MTAB.relMoved && typeof rel2.offsetHeight === 'number') {
+        if (rel2.offsetHeight < 10) {
+          MTAB.emptyStrikes++;
+          if (MTAB.emptyStrikes >= 3) {
+            log('rail watchdog: rail stayed empty; restoring the stock layout for this video');
+            mobileRestoreTabs();
+            MTAB.healed = true;
+          }
+        } else {
+          MTAB.emptyStrikes = 0;
+        }
+      }
+    } catch (e) {}
+  }
+  /* v2.32 — keep the LIVE rail beside the comments.
+   * YouTube sometimes populates a FRESH rail element in
+   * #secondary instead of the one we moved (the moved one
+   * stays an empty husk — Kurt's blank Recommended tab).
+   * Every pass: among all rail elements, the populated one
+   * (tallest) is the real one; if it is not the one beside
+   * the comments, swap it in and drop the husk. */
+  function mobileRailReconcile(commentsEl) {
+    var all = null;
+    try { all = document.querySelectorAll('ytd-watch-next-video-renderer'); } catch (e) {}
+    var best = null, bestH = -1, i, hh;
+    if (all && all.length) {
+      for (i = 0; i < all.length; i++) {
+        if (!mParent(all[i])) continue; // detached husk
+        hh = 0;
+        try { hh = all[i].offsetHeight || 0; } catch (e) {}
+        if (hh > bestH) { bestH = hh; best = all[i]; }
+      }
+    }
+    if (!best) {
+      try { best = document.querySelector('#secondary ytd-watch-next-video-renderer'); } catch (e) {}
+    }
+    if (!best) return;
+    var moved = null;
+    try { moved = document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]'); } catch (e) {}
+    if (moved === best) return;
+    if (moved) {
+      // The element we moved is not the live one — it is a
+      // husk YouTube abandoned. Remove it and adopt the
+      // live rail instead.
+      try { moved.remove(); } catch (e) {}
+      try { moved.removeAttribute('data-ytnf-moved'); } catch (e) {}
+      MTAB.relMoved = false;
+      MTAB.relHome = null;
+    }
+    var host = mParent(commentsEl);
+    if (!host || !mParent(best)) return;
+    if (mParent(best) === host) {
+      // Already beside the comments (kept across a soft
+      // navigation) — just adopt it.
+      try { best.setAttribute('data-ytnf-moved', '1'); } catch (e) {}
+      MTAB.relMoved = true;
+      return;
+    }
+    MTAB.relHome = { parent: mParent(best), next: best.nextSibling };
+    host.insertBefore(best, commentsEl);
+    try { best.setAttribute('data-ytnf-moved', '1'); } catch (e) {}
+    MTAB.relMoved = true;
+    log('mobile watch: recommendations beside the comments');
   }
   function mobileGridInfo() {
     // What the grid actually did — read by the debug log so a
@@ -881,6 +952,17 @@
       if (n) any = true;
       parts.push(tags[i].replace(/^(ytd|yt)-/, '') + '=' + n + '/' + sr + '/' + inj);
     }
+    try {
+      var rails = document.querySelectorAll('ytd-watch-next-video-renderer');
+      if (rails && rails.length) {
+        var movedH = -1;
+        var mv = document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]');
+        if (mv) movedH = mv.offsetHeight || 0;
+        parts.push('rail=' + rails.length + '/' + movedH +
+          ' tab=' + MTAB.tab + (MTAB.healed ? ' healed' : ''));
+        any = true;
+      }
+    } catch (e) {}
     return any ? parts.join(' ') : '';
   }
   /* v2.28 — the guide: hidden while docked, SHOWN while it

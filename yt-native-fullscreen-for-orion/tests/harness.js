@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.31.0');
+    assert.strictEqual(mf.version, '2.32.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.32.0', update_link: 'https://example.com/yt-2.32.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.33.0', update_link: 'https://example.com/yt-2.33.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.32.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.33.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.31.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.32.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2762,5 +2762,59 @@ const okFetch = (env) => (u) => {
     console.log('PASS 90 shadow re-injection after element recycling');
   }
 
-  console.log('ALL 89 TESTS PASS');
+  // 91. v2.32 rail reconcile + watchdog: if YouTube
+  // populates a FRESH rail in #secondary instead of the
+  // one we moved (leaving ours an empty husk), the live
+  // rail is swapped in; if the displayed rail stays empty
+  // anyway, the tabs give up and restore the stock layout
+  // for that video rather than showing a blank tab.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const primary = doc.createElement('div');
+    const commentsEl = doc.createElement('ytd-comments');
+    primary.appendChild(commentsEl);
+    const secondary = doc.createElement('div');
+    const railA = doc.createElement('ytd-watch-next-video-renderer');
+    railA.offsetHeight = 0;
+    secondary.appendChild(railA);
+    const rails = [railA];
+    doc.querySelectorAll = (sel) =>
+      sel === 'ytd-watch-next-video-renderer' ? rails.slice() : [];
+    doc.querySelector = (sel) => {
+      if (sel.includes('playlist-panel')) return null;
+      if (sel.includes('data-ytnf-moved')) return rails.find((r) => r.attrs['data-ytnf-moved']) || null;
+      if (sel.startsWith('#secondary')) return rails.find((r) => r._parent === secondary) || null;
+      if (sel.includes('ytd-comments#comments')) return commentsEl;
+      return null;
+    };
+    const M = env.sandbox.window.__ytnfMobile;
+    M.watchPass();
+    assert.strictEqual(railA._parent, primary, 'the only rail is moved beside the comments');
+    const railB = doc.createElement('ytd-watch-next-video-renderer');
+    railB.offsetHeight = 480;
+    secondary.appendChild(railB);
+    rails.push(railB);
+    M.watchPass();
+    assert.strictEqual(railB._parent, primary, 'the populated rail is swapped in');
+    assert.strictEqual(railA.removed, true, 'the empty husk is removed');
+    rails.splice(rails.indexOf(railA), 1);
+    const bar = primary.children.find((c) => c.id === 'ytnf-watch-tabs');
+    assert.ok(bar, 'tab bar present before the watchdog');
+    railB.offsetHeight = 0;
+    M.watchPass();
+    M.watchPass();
+    M.watchPass();
+    assert.strictEqual(railB._parent, secondary, 'watchdog restored the rail to its stock slot');
+    assert.strictEqual(bar.removed, true, 'watchdog removed the tab bar');
+    console.log('PASS 91 rail reconcile swaps in the live rail; watchdog heals to stock');
+  }
+
+  console.log('ALL 90 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

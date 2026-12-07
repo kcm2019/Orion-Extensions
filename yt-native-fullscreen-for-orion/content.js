@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.35.0';
+  var VERSION = '2.36.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -352,7 +352,11 @@
     // and container in sync. The variable alone did not
     // grow this build's wrapper in v2.26, so the bar stays
     // stock height; what grows is inside it (shadow sweep).
-    MS + 'ytd-masthead{--ytd-masthead-height:calc(56px*var(--ytnf-page-scale,1))!important}' +
+    // v2.36: NO masthead height variable. Setting it (or
+    // growing the masthead's inner container) desyncs
+    // YouTube's page geometry — the app sizes its scroll
+    // containers from that variable, and the rail's lazy
+    // loading depends on them. The top bar stays stock.
     MS + 'ytd-masthead #container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #avatar-btn img{width:calc(34px*var(--ytnf-page-scale,1))!important;' +
@@ -563,8 +567,15 @@
   var MTAB = { videoId: null, tab: 'related', relHome: null, relMoved: false, bar: null };
   function mParent(el) { return el ? (el.parentNode || el._parent || null) : null; }
   function mobileFindRel() {
+    // v2.36: the rail is looked up document-wide as a last
+    // resort. On current YouTube builds it can sit INSIDE
+    // the comments element — where the tab system's
+    // display:none on the comments hid the rail too, and
+    // the old #secondary-only lookup never found it to
+    // move it out. That is the empty Recommended tab.
     return document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]') ||
-      document.querySelector('#secondary ytd-watch-next-video-renderer');
+      document.querySelector('#secondary ytd-watch-next-video-renderer') ||
+      document.querySelector('ytd-watch-next-video-renderer');
   }
   function mobileTabBar(commentsEl) {
     if (MTAB.bar && mParent(MTAB.bar)) return MTAB.bar;
@@ -662,8 +673,9 @@
     mobileTabBar(commentsEl);
     try {
       var hasPanel = !!document.querySelector('#secondary ytd-playlist-panel-renderer');
-      var rel = document.querySelector('#secondary ytd-watch-next-video-renderer');
-      if (!hasPanel && rel && !MTAB.relMoved) {
+      var rel = mobileFindRel();
+      if (!hasPanel && rel && !MTAB.relMoved &&
+          mParent(rel) !== mParent(commentsEl)) {
         MTAB.relHome = { parent: mParent(rel), next: rel.nextSibling };
         mParent(commentsEl).insertBefore(rel, commentsEl);
         rel.setAttribute('data-ytnf-moved', '1');
@@ -739,10 +751,7 @@
     'ytd-thumbnail':
       '#time-status{font-size:calc(12px*var(--ytnf-page-scale,1))!important}',
     'ytd-masthead':
-      '#container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
-      'yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;height:calc(44px*var(--ytnf-page-scale,1))!important}' +
-      '#logo yt-icon{height:calc(20px*var(--ytnf-page-scale,1))!important;width:calc(90px*var(--ytnf-page-scale,1))!important}' +
-      'ytd-button-renderer button{font-size:calc(14px*var(--ytnf-page-scale,1))!important;min-height:calc(40px*var(--ytnf-page-scale,1))!important}',
+      'ytd-button-renderer button{font-size:calc(14px*var(--ytnf-page-scale,1))!important}',
     'ytd-searchbox':
       '#search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
       '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',

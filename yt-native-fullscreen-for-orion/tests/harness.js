@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.35.0');
+    assert.strictEqual(mf.version, '2.36.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.36.0', update_link: 'https://example.com/yt-2.36.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.37.0', update_link: 'https://example.com/yt-2.37.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.36.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.37.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.35.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.36.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2496,8 +2496,8 @@ const okFetch = (env) => (u) => {
       'class active from the screen size despite the 980px viewport');
     assert.ok(env.sandbox.window.__ytnfMobile.on(), 'layer reports active');
     const sheet226 = env.injected.join('\n');
-    assert.ok(sheet226.includes('--ytd-masthead-height:calc(56px'),
-      'masthead variable and container stay in sync (v2.29 desync clipped the bar)');
+    assert.ok(!sheet226.includes('--ytd-masthead-height'),
+      'v2.36: masthead fully stock — no height variable in the sheet');
     assert.ok(!sheet226.includes('yt-chip-cloud-chip-renderer{min-height:calc(40px'),
       'the chip-stretching min-height rule is gone');
     assert.ok(sheet226.includes('ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%'),
@@ -2760,5 +2760,41 @@ const okFetch = (env) => (u) => {
     console.log('PASS 90 v2.29 inject-once semantics restored');
   }
 
-  console.log('ALL 89 TESTS PASS');
+  // 91. v2.36: the rail nested INSIDE the comments
+  // element (current YouTube builds) — the old
+  // #secondary-only lookup never found it, so it stayed
+  // inside the display:none comments on the Recommended
+  // tab: the empty tab. The pass must find it anywhere
+  // and move it out beside the comments.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const primary = doc.createElement('div');
+    const commentsEl = doc.createElement('ytd-comments');
+    primary.appendChild(commentsEl);
+    const rel = doc.createElement('ytd-watch-next-video-renderer');
+    commentsEl.appendChild(rel); // nested inside comments
+    doc.querySelector = (sel) => {
+      if (sel.includes('playlist-panel')) return null;
+      if (sel.includes('data-ytnf-moved')) return rel.attrs['data-ytnf-moved'] ? rel : null;
+      if (sel.startsWith('#secondary')) return null;
+      if (sel.includes('ytd-comments#comments')) return commentsEl;
+      if (sel === 'ytd-watch-next-video-renderer') return rel;
+      return null;
+    };
+    const M = env.sandbox.window.__ytnfMobile;
+    M.watchPass();
+    assert.strictEqual(rel._parent, primary, 'nested rail moved out beside the comments');
+    assert.ok(commentsEl._classes.has('ytnf-tab-hide'), 'comments hidden on the default tab');
+    assert.ok(!rel._classes.has('ytnf-tab-hide'), 'rail itself not hidden');
+    console.log('PASS 91 rail nested in comments is found and moved out');
+  }
+
+  console.log('ALL 90 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

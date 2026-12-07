@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.29.0';
+  var VERSION = '2.30.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -346,12 +346,13 @@
     MS + 'ytd-masthead yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;' +
     'height:calc(44px*var(--ytnf-page-scale,1))!important}' +
     // Masthead (v2.26, Kurt): a bigger, app-like top bar.
-    // v2.29: the --ytd-masthead-height variable rule is
-    // GONE — it grew the bar's box without growing its
-    // contents, which is the glitch in Kurt's top bar. The
-    // masthead is sized from inside its shadow root by the
-    // sweep instead; the container rule below stays as a
-    // light-DOM fallback.
+    // v2.29 removed the height variable and the bar CLIPPED
+    // into the page (the container grew, the fixed wrapper
+    // did not) — v2.30 restores the v2.28 pairing: variable
+    // and container in sync. The variable alone did not
+    // grow this build's wrapper in v2.26, so the bar stays
+    // stock height; what grows is inside it (shadow sweep).
+    MS + 'ytd-masthead{--ytd-masthead-height:calc(56px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #avatar-btn img{width:calc(34px*var(--ytnf-page-scale,1))!important;' +
@@ -634,6 +635,7 @@
     }
   }
   function mobileRestoreTabs() {
+    mobileRailRestore();
     if (MTAB.bar) { try { MTAB.bar.remove(); } catch (e) {} MTAB.bar = null; }
     var rel = null;
     var commentsEl = null;
@@ -770,27 +772,33 @@
     'ytd-video-owner-renderer':
       '#owner-sub-count{font-size:calc(13px*var(--ytnf-page-scale,1))!important}'
   };
-  var MSHADOW_DONE = null;
-  try { MSHADOW_DONE = new WeakSet(); } catch (e) {}
   function mobileShadowInject(host, css) {
     var root = null;
     try { root = host.shadowRoot; } catch (e) {}
     if (!root || typeof root.appendChild !== 'function') return;
-    if (MSHADOW_DONE && MSHADOW_DONE.has(root)) return;
+    // v2.30: the DOM is the ONLY source of truth here. A
+    // WeakSet of done roots was a real bug: YouTube recycles
+    // renderer elements (the rail especially, across SPA
+    // navigations) and re-stamps their shadow content,
+    // wiping our style while the root object stays the
+    // same — the set then blocked re-injection forever and
+    // the rail stayed stock. If our style is not IN the
+    // root right now, inject it.
     var found = false;
     try { found = !!root.querySelector('style[data-ytnf-mshadow]'); } catch (e) {}
     if (!found && root.children) {
       for (var i = 0; i < root.children.length; i++) {
         var c = root.children[i];
-        if (c && c.tagName === 'STYLE' && c.getAttribute &&
-            c.getAttribute('data-ytnf-mshadow')) { found = true; break; }
+        if (c && (c._ytnfM || (c.tagName === 'STYLE' && c.getAttribute &&
+            c.getAttribute('data-ytnf-mshadow')))) { found = true; break; }
       }
     }
-    if (found) { if (MSHADOW_DONE) MSHADOW_DONE.add(root); return; }
+    if (found) return;
     var st = document.createElement('style');
     try { st.setAttribute('data-ytnf-mshadow', '1'); } catch (e) {}
+    try { st._ytnfM = 1; } catch (e) {}
     st.textContent = css;
-    try { root.appendChild(st); if (MSHADOW_DONE) MSHADOW_DONE.add(root); } catch (e) {}
+    try { root.appendChild(st); } catch (e) {}
   }
   /* v2.29: the sweep is RECURSIVE. On Kurt's build the
    * Recommended rail's items are not reachable from the
@@ -909,6 +917,53 @@
       if (guide && guide.style) guide.style.display = '';
     } catch (e) {}
   }
+  /* v2.30 — the rail scaler (Kurt: focus here). Whatever
+   * the per-item styles manage, the whole Recommended rail
+   * is ALSO scaled as one block, with the same verified
+   * mechanism as the player overlay: zoom first, measure
+   * the rendered width against the column it should fill,
+   * and if zoom was ignored fall back to a transform with
+   * a compensating bottom margin. This scales everything
+   * inside the rail at once — thumbnails, titles, chips —
+   * shadow DOM included, because it acts on the host box. */
+  var railScaledEl = null;
+  function mobileRailScale() {
+    if (!mobileWanted()) return;
+    var rail = null;
+    try { rail = document.querySelector('ytd-watch-next-video-renderer'); } catch (e) {}
+    if (!rail || !rail.style) return;
+    var k = pageScale() * 0.78;
+    if (!(k > 1.05)) return;
+    railScaledEl = rail;
+    try {
+      rail.style.width = (100 / k) + '%';
+      rail.style.zoom = String(Math.round(k * 100) / 100);
+      rail.style.transform = '';
+      rail.style.marginBottom = '';
+      var rendered = 0, parentW = 0;
+      try { rendered = rail.getBoundingClientRect().width; } catch (e) {}
+      try { parentW = rail.parentElement ? rail.parentElement.clientWidth : 0; } catch (e) {}
+      if (parentW && rendered && rendered < parentW * 0.9) {
+        // Zoom ignored on this element too — transform path.
+        rail.style.zoom = '';
+        rail.style.transformOrigin = '0 0';
+        rail.style.transform = 'scale(' + (Math.round(k * 100) / 100) + ')';
+        var h = 0;
+        try { h = rail.offsetHeight; } catch (e) {}
+        if (h) rail.style.marginBottom = Math.round(h * (k - 1)) + 'px';
+      }
+    } catch (e) {}
+  }
+  function mobileRailRestore() {
+    if (!railScaledEl) return;
+    try {
+      railScaledEl.style.width = '';
+      railScaledEl.style.zoom = '';
+      railScaledEl.style.transform = '';
+      railScaledEl.style.marginBottom = '';
+    } catch (e) {}
+    railScaledEl = null;
+  }
   var mobileGuideWired = false;
   function mobileGuideWire() {
     if (mobileGuideWired) return;
@@ -944,6 +999,7 @@
       }
     } catch (e) {}
     mobileWatchPass();
+    mobileRailScale();
     mobileShadowSweep();
     mobileGuidePass();
     try {
@@ -973,6 +1029,8 @@
       watchPass: mobileWatchPass,
       shadowSweep: mobileShadowSweep,
       guidePass: mobileGuidePass,
+      railScale: mobileRailScale,
+      railRestore: mobileRailRestore,
       gridInfo: mobileGridInfo,
       scale: pageScale,
       on: function () {

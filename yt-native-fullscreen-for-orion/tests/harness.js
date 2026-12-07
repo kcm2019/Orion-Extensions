@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.28.0');
+    assert.strictEqual(mf.version, '2.29.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.29.0', update_link: 'https://example.com/yt-2.29.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.30.0', update_link: 'https://example.com/yt-2.30.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.29.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.30.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.28.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.29.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2488,13 +2488,16 @@ const okFetch = (env) => (u) => {
     assert.ok(css.includes('min-height:calc(40px'), 'C: bigger touch targets, page-scale aware');
     assert.ok(css.includes('var(--ytnf-page-scale'), 'sizes scale to the physical screen');
     assert.ok(css.includes('ytnf-tab-hide'), 'watch tab hide rule present');
-    assert.ok(css.includes('ytd-rich-item-renderer{flex:0 0 calc(50% - 8px)'),
-      'grid items sized directly to two per row');
+    assert.ok(css.includes('ytd-rich-item-renderer{flex:0 0 calc(50% - (6px*var(--ytnf-page-scale,1)))'),
+      'grid items sized directly at half the row');
+    assert.ok(css.includes('gap:calc(10px*var(--ytnf-page-scale,1)) calc(12px*var(--ytnf-page-scale,1))'),
+      'grid has scaled padding between the videos');
     assert.ok(env.sandbox.document.documentElement._classes.has('ytnf-mobile'),
       'class active from the screen size despite the 980px viewport');
     assert.ok(env.sandbox.window.__ytnfMobile.on(), 'layer reports active');
     const sheet226 = env.injected.join('\n');
-    assert.ok(sheet226.includes('--ytd-masthead-height:calc(56px'), 'masthead grows via its height variable');
+    assert.ok(!sheet226.includes('--ytd-masthead-height'),
+      'v2.29: the masthead height variable rule (bar grew, contents did not) is gone');
     assert.ok(!sheet226.includes('yt-chip-cloud-chip-renderer{min-height:calc(40px'),
       'the chip-stretching min-height rule is gone');
     assert.ok(sheet226.includes('ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%'),
@@ -2692,5 +2695,36 @@ const okFetch = (env) => (u) => {
     console.log('PASS 88 overlay scales to the floating window size');
   }
 
-  console.log('ALL 87 TESTS PASS');
+  // 89. v2.29 recursive sweep: rail items that live INSIDE
+  // another component's shadow root (unreachable from the
+  // document) still get their sizing style.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const fakeRoot = (map) => ({
+      children: [],
+      appendChild(c) { this.children.push(c); return c; },
+      querySelector() { return null; },
+      querySelectorAll(sel) { return map[sel] || []; },
+    });
+    const compact = doc.createElement('ytd-compact-video-renderer');
+    compact.shadowRoot = fakeRoot({});
+    const container = doc.createElement('ytd-watch-next-video-renderer');
+    container.shadowRoot = fakeRoot({ 'ytd-compact-video-renderer': [compact] });
+    doc.querySelectorAll = (sel) =>
+      sel === 'ytd-watch-next-video-renderer' ? [container] : [];
+    env.sandbox.window.__ytnfMobile.shadowSweep();
+    const styles = compact.shadowRoot.children.filter((c) => c.tagName === 'STYLE');
+    assert.strictEqual(styles.length, 1, 'nested compact item got its shadow style');
+    assert.ok(styles[0].textContent.includes('44%'), 'nested style carries the thumbnail rule');
+    console.log('PASS 89 sweep reaches items nested inside other shadow roots');
+  }
+
+  console.log('ALL 88 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

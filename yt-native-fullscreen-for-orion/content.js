@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.28.0';
+  var VERSION = '2.29.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -298,13 +298,20 @@
     // grid on Kurt's phone (v2.22/v2.23 verdicts — still 3
     // across), so the items and their container are sized
     // directly as well: flex-wrap container, each item half
-    // the row minus half the 16px gutter.
-    MS + 'ytd-rich-grid-renderer #contents{display:flex!important;flex-wrap:wrap!important}' +
-    MS + 'ytd-rich-item-renderer{flex:0 0 calc(50% - 8px)!important;' +
-    'width:calc(50% - 8px)!important;max-width:calc(50% - 8px)!important;' +
+    // the row minus half the gutter. v2.29 (Kurt): real
+    // padding between the videos — the container gets a
+    // scaled gap and side padding, and each item's basis
+    // shrinks by half the column gap so two still fit.
+    MS + 'ytd-rich-grid-renderer #contents{display:flex!important;flex-wrap:wrap!important;' +
+    'gap:calc(10px*var(--ytnf-page-scale,1)) calc(12px*var(--ytnf-page-scale,1))!important;' +
+    'padding-left:calc(6px*var(--ytnf-page-scale,1))!important;' +
+    'padding-right:calc(6px*var(--ytnf-page-scale,1))!important;' +
+    'box-sizing:border-box!important}' +
+    MS + 'ytd-rich-item-renderer{flex:0 0 calc(50% - (6px*var(--ytnf-page-scale,1)))!important;' +
+    'width:calc(50% - (6px*var(--ytnf-page-scale,1)))!important;max-width:calc(50% - (6px*var(--ytnf-page-scale,1)))!important;' +
     'margin-left:0!important;margin-right:0!important}' +
-    MS + 'ytd-grid-video-renderer{flex:0 0 calc(50% - 8px)!important;' +
-    'width:calc(50% - 8px)!important;max-width:calc(50% - 8px)!important}' +
+    MS + 'ytd-grid-video-renderer{flex:0 0 calc(50% - (6px*var(--ytnf-page-scale,1)))!important;' +
+    'width:calc(50% - (6px*var(--ytnf-page-scale,1)))!important;max-width:calc(50% - (6px*var(--ytnf-page-scale,1)))!important}' +
     // A: watch page stacks — player full width, everything
     // else in one column below it.
     MS + 'ytd-watch-flexy{min-width:0!important}' +
@@ -339,12 +346,12 @@
     MS + 'ytd-masthead yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;' +
     'height:calc(44px*var(--ytnf-page-scale,1))!important}' +
     // Masthead (v2.26, Kurt): a bigger, app-like top bar.
-    // YouTube sizes the bar and the page's top offset from
-    // --ytd-masthead-height, so scaling the variable grows
-    // the bar and pushes content down in step; the container
-    // height is set directly as well, plus readable search
-    // text and a larger avatar.
-    MS + 'ytd-masthead{--ytd-masthead-height:calc(56px*var(--ytnf-page-scale,1))!important}' +
+    // v2.29: the --ytd-masthead-height variable rule is
+    // GONE — it grew the bar's box without growing its
+    // contents, which is the glitch in Kurt's top bar. The
+    // masthead is sized from inside its shadow root by the
+    // sweep instead; the container rule below stays as a
+    // light-DOM fallback.
     MS + 'ytd-masthead #container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #avatar-btn img{width:calc(34px*var(--ytnf-page-scale,1))!important;' +
@@ -747,7 +754,21 @@
       '#search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
       '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-text-inline-expander':
-      '#content{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}'
+      '#content{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
+    // v2.29: the newer lockup components (the rail and some
+    // feeds render as these now, not compact renderers) and
+    // the attributed-string text runs the description and
+    // metadata lines are built from.
+    'yt-lockup-view-model':
+      '.yt-lockup-view-model__content-image{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
+      '.yt-lockup-view-model__content-image img{width:100%!important;height:auto!important}',
+    'yt-lockup-metadata-view-model':
+      '.yt-lockup-metadata-view-model__title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
+      '.yt-lockup-metadata-view-model__metadata,.yt-content-metadata-view-model__metadata-row{font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
+    'yt-attributed-string':
+      'span{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
+    'ytd-video-owner-renderer':
+      '#owner-sub-count{font-size:calc(13px*var(--ytnf-page-scale,1))!important}'
   };
   var MSHADOW_DONE = null;
   try { MSHADOW_DONE = new WeakSet(); } catch (e) {}
@@ -771,16 +792,88 @@
     st.textContent = css;
     try { root.appendChild(st); if (MSHADOW_DONE) MSHADOW_DONE.add(root); } catch (e) {}
   }
-  function mobileShadowSweep() {
-    if (!mobileWanted()) return;
-    for (var tag in MSHADOW) {
-      var hosts = null;
-      try { hosts = document.querySelectorAll(tag); } catch (e) {}
+  /* v2.29: the sweep is RECURSIVE. On Kurt's build the
+   * Recommended rail's items are not reachable from the
+   * document at all — they live inside the shadow root of
+   * ytd-watch-next-video-renderer (or are the newer lockup
+   * components), so the v2.27 sweep never saw them even
+   * though the Home items (document-level) scaled fine.
+   * The scan now descends into the shadow roots of the
+   * container components and of every target it injects,
+   * a few levels deep. */
+  var MSHADOW_CONTAINERS = ['ytd-watch-next-video-renderer', 'ytd-masthead',
+    'ytd-rich-grid-renderer', 'ytd-text-inline-expander', 'ytd-watch-metadata',
+    'ytd-item-section-renderer', 'ytd-section-list-renderer'];
+  function mobileShadowScan(root, depth, seen) {
+    if (!root || depth > 4) return;
+    var tag, hosts, i, host, sr;
+    for (tag in MSHADOW) {
+      hosts = null;
+      try { hosts = root.querySelectorAll(tag); } catch (e) {}
       if (!hosts) continue;
-      for (var i = 0; i < hosts.length; i++) {
-        if (hosts[i]) mobileShadowInject(hosts[i], MSHADOW[tag]);
+      for (i = 0; i < hosts.length; i++) {
+        host = hosts[i];
+        if (!host) continue;
+        mobileShadowInject(host, MSHADOW[tag]);
+        sr = null;
+        try { sr = host.shadowRoot; } catch (e) {}
+        if (sr && seen.indexOf(sr) === -1) {
+          seen.push(sr);
+          mobileShadowScan(sr, depth + 1, seen);
+        }
       }
     }
+    for (var ci = 0; ci < MSHADOW_CONTAINERS.length; ci++) {
+      hosts = null;
+      try { hosts = root.querySelectorAll(MSHADOW_CONTAINERS[ci]); } catch (e) {}
+      if (!hosts) continue;
+      for (i = 0; i < hosts.length; i++) {
+        host = hosts[i];
+        if (!host) continue;
+        sr = null;
+        try { sr = host.shadowRoot; } catch (e) {}
+        if (sr && seen.indexOf(sr) === -1) {
+          seen.push(sr);
+          mobileShadowScan(sr, depth + 1, seen);
+        }
+      }
+    }
+  }
+  function mobileShadowSweep() {
+    if (!mobileWanted()) return;
+    var seen = [];
+    mobileShadowScan(document, 0, seen);
+  }
+  /* v2.29 telemetry: one line per page in the debug log —
+   * for each interesting tag: hosts found / with a shadow
+   * root / carrying our style. Settles from Kurt's own log
+   * which components his build actually uses. */
+  var mobileDiagLoggedFor = '';
+  function mobileDiagInfo() {
+    var tags = ['ytd-compact-video-renderer', 'yt-lockup-view-model',
+      'ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox',
+      'ytd-text-inline-expander', 'yt-attributed-string'];
+    var parts = [];
+    var any = false;
+    for (var i = 0; i < tags.length; i++) {
+      var hosts = null;
+      try { hosts = document.querySelectorAll(tags[i]); } catch (e) {}
+      var n = hosts ? hosts.length : 0;
+      var sr = 0, inj = 0;
+      if (hosts) {
+        for (var j = 0; j < hosts.length; j++) {
+          var r = null;
+          try { r = hosts[j].shadowRoot; } catch (e) {}
+          if (r) {
+            sr++;
+            try { if (r.querySelector('style[data-ytnf-mshadow]')) inj++; } catch (e) {}
+          }
+        }
+      }
+      if (n) any = true;
+      parts.push(tags[i].replace(/^(ytd|yt)-/, '') + '=' + n + '/' + sr + '/' + inj);
+    }
+    return any ? parts.join(' ') : '';
   }
   /* v2.28 — the guide: hidden while docked, SHOWN while it
    * is the slide-over drawer. The drawer state is read from
@@ -853,6 +946,16 @@
     mobileWatchPass();
     mobileShadowSweep();
     mobileGuidePass();
+    try {
+      var dkey = location.pathname;
+      if (mobileDiagLoggedFor !== dkey) {
+        var dinfo = mobileDiagInfo();
+        if (dinfo) {
+          mobileDiagLoggedFor = dkey;
+          log('mdiag: ' + dinfo);
+        }
+      }
+    } catch (e) {}
   }
   var mobileTimerOn = false;
   function mobileTimerStart() {

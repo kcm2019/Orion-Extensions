@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.32.0');
+    assert.strictEqual(mf.version, '2.33.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.33.0', update_link: 'https://example.com/yt-2.33.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.34.0', update_link: 'https://example.com/yt-2.34.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.33.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.34.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.32.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.33.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2487,7 +2487,7 @@ const okFetch = (env) => (u) => {
     assert.ok(css.includes('ytd-mini-guide-renderer{display:none'), 'B: sidebar hidden');
     assert.ok(css.includes('min-height:calc(40px'), 'C: bigger touch targets, page-scale aware');
     assert.ok(css.includes('var(--ytnf-page-scale'), 'sizes scale to the physical screen');
-    assert.ok(css.includes('ytnf-tab-hide'), 'watch tab hide rule present');
+    assert.ok(!css.includes('ytnf-tab-hide'), 'v2.33 revert: no tab-hide rules');
     assert.ok(css.includes('ytd-rich-item-renderer{flex:0 0 calc(50% - (6px*var(--ytnf-page-scale,1)))'),
       'grid items sized directly at half the row');
     assert.ok(css.includes('gap:calc(10px*var(--ytnf-page-scale,1)) calc(12px*var(--ytnf-page-scale,1))'),
@@ -2500,8 +2500,8 @@ const okFetch = (env) => (u) => {
       'masthead variable and container stay in sync (v2.29 desync clipped the bar)');
     assert.ok(!sheet226.includes('yt-chip-cloud-chip-renderer{min-height:calc(40px'),
       'the chip-stretching min-height rule is gone');
-    assert.ok(sheet226.includes('ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%'),
-      'recommended thumbnails take 44% of the row');
+    assert.ok(!sheet226.includes('ytd-watch-next-video-renderer'),
+      'v2.33 revert: no Recommended rail rules in the sheet');
     assert.ok(sheet226.includes('ytd-rich-item-renderer #metadata-line'),
       'home metadata line scales too');
     console.log('PASS 84 mobile layout activates on a small screen (desktop viewport)');
@@ -2537,60 +2537,6 @@ const okFetch = (env) => (u) => {
     console.log('PASS 84b mobile layout respects the off pref');
   }
 
-  // 85. v2.24 watch tabs: the recommendations rail moves
-  // beside the comments under a tab bar, Recommended is the
-  // default tab (comments hidden), and the tabs swap which
-  // section is hidden — so loading comments can never push
-  // the recommendations around.
-  {
-    const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
-    env.sandbox.fetch = okFetch(env);
-    env.sandbox.screen = { width: 402, height: 874 };
-    env.sandbox.window.innerWidth = 980;
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const doc = env.sandbox.document;
-    const primary = doc.createElement('div');
-    const commentsEl = doc.createElement('ytd-comments');
-    primary.appendChild(commentsEl);
-    const secondary = doc.createElement('div');
-    const rel = doc.createElement('ytd-watch-next-video-renderer');
-    secondary.appendChild(rel);
-    doc.querySelector = (sel) => {
-      if (sel.includes('playlist-panel')) return null;
-      if (sel.includes('data-ytnf-moved')) return rel.attrs['data-ytnf-moved'] ? rel : null;
-      if (sel.startsWith('#secondary')) return rel._parent === secondary ? rel : null;
-      if (sel.includes('ytd-comments#comments')) return commentsEl;
-      return null;
-    };
-    const M = env.sandbox.window.__ytnfMobile;
-    M.watchPass();
-    const bar = primary.children.find((c) => c.id === 'ytnf-watch-tabs');
-    assert.ok(bar, 'tab bar inserted above the sections');
-    assert.strictEqual(rel._parent, primary, 'recommendations moved beside the comments');
-    assert.ok(commentsEl._classes.has('ytnf-tab-hide'), 'comments hidden on the default tab');
-    assert.ok(!rel._classes.has('ytnf-tab-hide'), 'recommendations visible by default');
-    const commentsBtn = bar.children.find((c) => c.dataset && c.dataset.ytnfTab === 'comments');
-    const recBtn = bar.children.find((c) => c.dataset && c.dataset.ytnfTab === 'related');
-    // v2.26: explicit theme colours on the tabs (dark theme
-    // in the harness) — active is a solid light pill with
-    // dark text, inactive is light text.
-    assert.strictEqual(recBtn.style.background, '#f1f1f1', 'active tab is a solid pill');
-    assert.strictEqual(recBtn.style.color, '#0f0f0f', 'active tab text is dark on it');
-    assert.strictEqual(commentsBtn.style.color, '#ffffff', 'inactive tab text is light');
-    commentsBtn.click();
-    assert.strictEqual(commentsBtn.style.background, '#f1f1f1', 'clicked tab becomes the solid pill');
-    assert.ok(!commentsEl._classes.has('ytnf-tab-hide'), 'Comments tab shows the comments');
-    assert.ok(rel._classes.has('ytnf-tab-hide'), 'Comments tab hides the recommendations');
-    recBtn.click();
-    assert.ok(commentsEl._classes.has('ytnf-tab-hide'), 'Recommended tab re-hides the comments');
-    assert.strictEqual(M.scale(), 980 / 402, 'page scale reported');
-    assert.strictEqual(typeof M.gridInfo, 'function', 'grid telemetry exposed');
-    assert.strictEqual(M.gridInfo(), null, 'grid info null without a grid');
-    console.log('PASS 85 watch tabs: Recommended default, tabs swap the sections');
-  }
-
   // 86. v2.27 shadow sweep: the sizing styles land INSIDE
   // the components' shadow roots (page CSS cannot reach
   // them), exactly once per root, and only while the
@@ -2615,10 +2561,10 @@ const okFetch = (env) => (u) => {
       return { el, root };
     };
     const rich = mkShadowHost('ytd-rich-item-renderer');
-    const compact = mkShadowHost('ytd-compact-video-renderer');
+    const compact = mkShadowHost('ytd-searchbox');
     const byTag = {
       'ytd-rich-item-renderer': [rich.el],
-      'ytd-compact-video-renderer': [compact.el],
+      'ytd-searchbox': [compact.el],
     };
     doc.querySelectorAll = (sel) => byTag[sel] || [];
     const M = env.sandbox.window.__ytnfMobile;
@@ -2628,7 +2574,7 @@ const okFetch = (env) => (u) => {
     assert.ok(richStyles[0].textContent.includes('#video-title'), 'rich shadow style carries the title rule');
     const compactStyles = compact.root.children.filter((c) => c.tagName === 'STYLE');
     assert.strictEqual(compactStyles.length, 1, 'one style injected into the compact shadow root');
-    assert.ok(compactStyles[0].textContent.includes('44%'), 'compact shadow style carries the thumbnail rule');
+    assert.ok(compactStyles[0].textContent.includes('search-input'), 'searchbox shadow style carries the input rule');
     M.shadowSweep();
     assert.strictEqual(rich.root.children.filter((c) => c.tagName === 'STYLE').length, 1,
       'a second sweep does not duplicate the style');
@@ -2713,16 +2659,16 @@ const okFetch = (env) => (u) => {
       querySelector() { return null; },
       querySelectorAll(sel) { return map[sel] || []; },
     });
-    const compact = doc.createElement('ytd-compact-video-renderer');
+    const compact = doc.createElement('ytd-thumbnail');
     compact.shadowRoot = fakeRoot({});
     const container = doc.createElement('ytd-watch-next-video-renderer');
-    container.shadowRoot = fakeRoot({ 'ytd-compact-video-renderer': [compact] });
+    container.shadowRoot = fakeRoot({ 'ytd-thumbnail': [compact] });
     doc.querySelectorAll = (sel) =>
       sel === 'ytd-watch-next-video-renderer' ? [container] : [];
     env.sandbox.window.__ytnfMobile.shadowSweep();
     const styles = compact.shadowRoot.children.filter((c) => c.tagName === 'STYLE');
     assert.strictEqual(styles.length, 1, 'nested compact item got its shadow style');
-    assert.ok(styles[0].textContent.includes('44%'), 'nested style carries the thumbnail rule');
+    assert.ok(styles[0].textContent.includes('time-status'), 'nested style carries the badge rule');
     console.log('PASS 89 sweep reaches items nested inside other shadow roots');
   }
 
@@ -2741,7 +2687,7 @@ const okFetch = (env) => (u) => {
     await flush();
     const doc = env.sandbox.document;
     const M = env.sandbox.window.__ytnfMobile;
-    const compact = doc.createElement('ytd-compact-video-renderer');
+    const compact = doc.createElement('ytd-rich-item-renderer');
     const root = {
       children: [],
       appendChild(c) { this.children.push(c); return c; },
@@ -2751,7 +2697,7 @@ const okFetch = (env) => (u) => {
     };
     compact.shadowRoot = root;
     doc.querySelectorAll = (sel) =>
-      sel === 'ytd-compact-video-renderer' ? [compact] : [];
+      sel === 'ytd-rich-item-renderer' ? [compact] : [];
     M.shadowSweep();
     assert.strictEqual(root.children.filter((c) => c.tagName === 'STYLE').length, 1,
       'style injected');
@@ -2762,59 +2708,5 @@ const okFetch = (env) => (u) => {
     console.log('PASS 90 shadow re-injection after element recycling');
   }
 
-  // 91. v2.32 rail reconcile + watchdog: if YouTube
-  // populates a FRESH rail in #secondary instead of the
-  // one we moved (leaving ours an empty husk), the live
-  // rail is swapped in; if the displayed rail stays empty
-  // anyway, the tabs give up and restore the stock layout
-  // for that video rather than showing a blank tab.
-  {
-    const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
-    env.sandbox.fetch = okFetch(env);
-    env.sandbox.screen = { width: 402, height: 874 };
-    env.sandbox.window.innerWidth = 980;
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const doc = env.sandbox.document;
-    const primary = doc.createElement('div');
-    const commentsEl = doc.createElement('ytd-comments');
-    primary.appendChild(commentsEl);
-    const secondary = doc.createElement('div');
-    const railA = doc.createElement('ytd-watch-next-video-renderer');
-    railA.offsetHeight = 0;
-    secondary.appendChild(railA);
-    const rails = [railA];
-    doc.querySelectorAll = (sel) =>
-      sel === 'ytd-watch-next-video-renderer' ? rails.slice() : [];
-    doc.querySelector = (sel) => {
-      if (sel.includes('playlist-panel')) return null;
-      if (sel.includes('data-ytnf-moved')) return rails.find((r) => r.attrs['data-ytnf-moved']) || null;
-      if (sel.startsWith('#secondary')) return rails.find((r) => r._parent === secondary) || null;
-      if (sel.includes('ytd-comments#comments')) return commentsEl;
-      return null;
-    };
-    const M = env.sandbox.window.__ytnfMobile;
-    M.watchPass();
-    assert.strictEqual(railA._parent, primary, 'the only rail is moved beside the comments');
-    const railB = doc.createElement('ytd-watch-next-video-renderer');
-    railB.offsetHeight = 480;
-    secondary.appendChild(railB);
-    rails.push(railB);
-    M.watchPass();
-    assert.strictEqual(railB._parent, primary, 'the populated rail is swapped in');
-    assert.strictEqual(railA.removed, true, 'the empty husk is removed');
-    rails.splice(rails.indexOf(railA), 1);
-    const bar = primary.children.find((c) => c.id === 'ytnf-watch-tabs');
-    assert.ok(bar, 'tab bar present before the watchdog');
-    railB.offsetHeight = 0;
-    M.watchPass();
-    M.watchPass();
-    M.watchPass();
-    assert.strictEqual(railB._parent, secondary, 'watchdog restored the rail to its stock slot');
-    assert.strictEqual(bar.removed, true, 'watchdog removed the tab bar');
-    console.log('PASS 91 rail reconcile swaps in the live rail; watchdog heals to stock');
-  }
-
-  console.log('ALL 90 TESTS PASS');
+  console.log('ALL 88 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

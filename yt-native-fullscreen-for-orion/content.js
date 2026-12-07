@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.32.0';
+  var VERSION = '2.33.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -384,31 +384,10 @@
     MS + 'ytd-watch-metadata #actions-inner yt-button-shape button{' +
     'min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-comments #content-text{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.5!important}' +
-    MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}' +
-    // Watch tabs (v2.24, Kurt): comments and recommendations
-    // live in separate tabs; the hidden one is display:none,
-    // so comment continuations loading underneath can never
-    // push the recommendations around.
-    MS + 'ytd-comments.ytnf-tab-hide{display:none!important}' +
-    MS + 'ytd-watch-next-video-renderer.ytnf-tab-hide{display:none!important}' +
-    // Recommended rail (v2.26, Kurt): bigger thumbnails and
-    // readable text in the up-next list — thumbnail takes
-    // 44% of the row, title and meta run through the page
-    // scale like everything else.
-    MS + 'ytd-watch-next-video-renderer ytd-compact-video-renderer,' +
-    MS + 'ytd-watch-next-video-renderer ytd-compact-radio-renderer,' +
-    MS + 'ytd-watch-next-video-renderer ytd-compact-playlist-renderer{' +
-    'margin-bottom:calc(10px*var(--ytnf-page-scale,1))!important}' +
-    MS + 'ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%!important;' +
-    'width:44%!important;max-width:44%!important}' +
-    MS + 'ytd-watch-next-video-renderer ytd-thumbnail{width:100%!important;height:auto!important}' +
-    MS + 'ytd-watch-next-video-renderer ytd-thumbnail img{width:100%!important;height:auto!important}' +
-    MS + 'ytd-watch-next-video-renderer #video-title{' +
-    'font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
-    MS + 'ytd-watch-next-video-renderer ytd-channel-name{' +
-    'font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
-    MS + 'ytd-watch-next-video-renderer #metadata-line{' +
-    'font-size:calc(12.5px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}';
+    MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}';
+    // (The v2.24 watch tabs and the v2.26 rail sizing rules
+    // that used to sit here were removed in v2.33 — Kurt's
+    // revert. The watch page below the player is stock.)
   var mobileStyleEl = null;
   var mobileWired = false;
   function mobileSmallScreen() {
@@ -540,7 +519,6 @@
           ' -> ' + (mobileWanted() ? 'active' : 'standby (wide window)'));
       } else {
         if (mobileStyleEl) { mobileStyleEl.remove(); mobileStyleEl = null; }
-        mobileRestoreTabs();
         mobileGuideRestore();
         try { document.documentElement.classList.remove('ytnf-mobile'); } catch (e) {}
         applyOverlayScale();
@@ -548,211 +526,13 @@
       }
     } catch (e) {}
   }
-  /* ---- v2.24: watch-page tabs — Recommended | Comments ----
-   * Kurt's call after v2.23: YouTube streams new comments in
-   * as you scroll, and every batch shoved the recommendations
-   * further down. So the two sections are separated into
-   * tabs now, Recommended by default (his pick). The related
-   * rail is moved next to the comments (same custody pattern
-   * as the floating player), a segmented tab bar sits above
-   * both, and the inactive section is display:none — hidden
-   * comments can load all they want without moving anything.
-   * The v2.23 top-five cap and fold toggles are gone; in its
-   * own tab the comments section is stock. Everything is
-   * restored when the layer turns off. Skipped while a
-   * queue/playlist panel occupies the sidebar (the rail then
-   * stays home and the tabs only govern the comments). */
-  var MTAB = { videoId: null, tab: 'related', relHome: null, relMoved: false, bar: null, emptyStrikes: 0, healed: false };
-  function mParent(el) { return el ? (el.parentNode || el._parent || null) : null; }
-  function mobileFindRel() {
-    return document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]') ||
-      document.querySelector('#secondary ytd-watch-next-video-renderer');
-  }
-  function mobileTabBar(commentsEl) {
-    if (MTAB.bar && mParent(MTAB.bar)) return MTAB.bar;
-    var bar = document.createElement('div');
-    bar.id = 'ytnf-watch-tabs';
-    bar.style.cssText = 'display:flex;gap:8px;margin:16px 0 8px;padding:0 2px;';
-    [['related', 'Recommended'], ['comments', 'Comments']].forEach(function (pair) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.ytnfTab = pair[0];
-      b.textContent = pair[1];
-      b.style.cssText =
-        'flex:1 1 0;cursor:pointer;border-radius:999px;' +
-        'border:1px solid rgba(128,128,128,.45);background:transparent;' +
-        'padding:calc(10px*var(--ytnf-page-scale,1)) 0;' +
-        'font-size:calc(15.5px*var(--ytnf-page-scale,1));';
-      b.addEventListener('click', function () {
-        MTAB.tab = pair[0];
-        mobileApplyTabs();
-      });
-      bar.appendChild(b);
-    });
-    var host = mParent(commentsEl);
-    if (host) host.insertBefore(bar, commentsEl);
-    MTAB.bar = bar;
-    return bar;
-  }
-  function mobileApplyTabs() {
-    var commentsEl = null;
-    var rel = null;
-    try {
-      commentsEl = document.querySelector('ytd-comments#comments');
-      rel = mobileFindRel();
-    } catch (e) {}
-    if (commentsEl) {
-      if (MTAB.tab === 'comments') commentsEl.classList.remove('ytnf-tab-hide');
-      else commentsEl.classList.add('ytnf-tab-hide');
-    }
-    if (rel) {
-      if (MTAB.tab === 'related') rel.classList.remove('ytnf-tab-hide');
-      else rel.classList.add('ytnf-tab-hide');
-    }
-    if (MTAB.bar) {
-      // v2.26 (Kurt): explicit theme colours — the old
-      // colour:inherit left the labels black on the dark
-      // page (WebKit's button default wins the inheritance
-      // chain here), unreadable in dark mode and weak in
-      // light. YouTube's own chip contrast instead: solid
-      // inverted pill for the active tab.
-      var dark = true;
-      try { dark = pageTheme() !== 'light'; } catch (e) {}
-      for (var i = 0; i < MTAB.bar.children.length; i++) {
-        var b = MTAB.bar.children[i];
-        var active = b.dataset && b.dataset.ytnfTab === MTAB.tab;
-        if (active) {
-          b.style.background = dark ? '#f1f1f1' : '#0f0f0f';
-          b.style.color = dark ? '#0f0f0f' : '#ffffff';
-          b.style.borderColor = 'transparent';
-        } else {
-          b.style.background = dark ? 'rgba(255,255,255,.13)' : 'rgba(0,0,0,.07)';
-          b.style.color = dark ? '#ffffff' : '#0f0f0f';
-          b.style.borderColor = dark ? 'rgba(255,255,255,.28)' : 'rgba(0,0,0,.20)';
-        }
-        b.style.fontWeight = active ? '700' : '600';
-      }
-    }
-  }
-  function mobileRestoreTabs() {
-    mobileRailRestore();
-    if (MTAB.bar) { try { MTAB.bar.remove(); } catch (e) {} MTAB.bar = null; }
-    var rel = null;
-    var commentsEl = null;
-    try {
-      rel = mobileFindRel();
-      commentsEl = document.querySelector('ytd-comments#comments');
-    } catch (e) {}
-    if (commentsEl) commentsEl.classList.remove('ytnf-tab-hide');
-    if (rel) {
-      rel.classList.remove('ytnf-tab-hide');
-      if (MTAB.relMoved && MTAB.relHome && MTAB.relHome.parent) {
-        try {
-          var home = MTAB.relHome;
-          if (home.next && mParent(home.next) === home.parent) home.parent.insertBefore(rel, home.next);
-          else home.parent.appendChild(rel);
-          rel.removeAttribute('data-ytnf-moved');
-        } catch (e) {}
-      }
-    }
-    MTAB.relMoved = false;
-    MTAB.relHome = null;
-  }
-  function mobileWatchPass() {
-    if (!mobileWanted()) { mobileRestoreTabs(); return; }
-    if (!isWatchPage()) return;
-    if (MTAB.videoId !== CAP.videoId) {
-      MTAB.videoId = CAP.videoId;
-      MTAB.tab = 'related';
-      // v2.32: the rail state is per-video. relMoved/relHome
-      // used to leak across SPA navigations, so on the next
-      // video the fresh rail was never moved (or an old
-      // page's husk was treated as the rail).
-      MTAB.relMoved = false;
-      MTAB.relHome = null;
-      MTAB.emptyStrikes = 0;
-      MTAB.healed = false;
-    }
-    var commentsEl = null;
-    try { commentsEl = document.querySelector('ytd-comments#comments'); } catch (e) {}
-    if (!commentsEl || !mParent(commentsEl)) return;
-    if (MTAB.healed) return;
-    mobileTabBar(commentsEl);
-    try {
-      var hasPanel = !!document.querySelector('#secondary ytd-playlist-panel-renderer');
-      if (!hasPanel) mobileRailReconcile(commentsEl);
-    } catch (e) {}
-    mobileApplyTabs();
-    // v2.32 watchdog: if the rail we display stays empty
-    // (zero height) pass after pass, stop fighting — put
-    // everything back to stock for this video rather than
-    // showing the user a blank Recommended tab.
-    try {
-      var rel2 = mobileFindRel();
-      if (rel2 && MTAB.relMoved && typeof rel2.offsetHeight === 'number') {
-        if (rel2.offsetHeight < 10) {
-          MTAB.emptyStrikes++;
-          if (MTAB.emptyStrikes >= 3) {
-            log('rail watchdog: rail stayed empty; restoring the stock layout for this video');
-            mobileRestoreTabs();
-            MTAB.healed = true;
-          }
-        } else {
-          MTAB.emptyStrikes = 0;
-        }
-      }
-    } catch (e) {}
-  }
-  /* v2.32 — keep the LIVE rail beside the comments.
-   * YouTube sometimes populates a FRESH rail element in
-   * #secondary instead of the one we moved (the moved one
-   * stays an empty husk — Kurt's blank Recommended tab).
-   * Every pass: among all rail elements, the populated one
-   * (tallest) is the real one; if it is not the one beside
-   * the comments, swap it in and drop the husk. */
-  function mobileRailReconcile(commentsEl) {
-    var all = null;
-    try { all = document.querySelectorAll('ytd-watch-next-video-renderer'); } catch (e) {}
-    var best = null, bestH = -1, i, hh;
-    if (all && all.length) {
-      for (i = 0; i < all.length; i++) {
-        if (!mParent(all[i])) continue; // detached husk
-        hh = 0;
-        try { hh = all[i].offsetHeight || 0; } catch (e) {}
-        if (hh > bestH) { bestH = hh; best = all[i]; }
-      }
-    }
-    if (!best) {
-      try { best = document.querySelector('#secondary ytd-watch-next-video-renderer'); } catch (e) {}
-    }
-    if (!best) return;
-    var moved = null;
-    try { moved = document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]'); } catch (e) {}
-    if (moved === best) return;
-    if (moved) {
-      // The element we moved is not the live one — it is a
-      // husk YouTube abandoned. Remove it and adopt the
-      // live rail instead.
-      try { moved.remove(); } catch (e) {}
-      try { moved.removeAttribute('data-ytnf-moved'); } catch (e) {}
-      MTAB.relMoved = false;
-      MTAB.relHome = null;
-    }
-    var host = mParent(commentsEl);
-    if (!host || !mParent(best)) return;
-    if (mParent(best) === host) {
-      // Already beside the comments (kept across a soft
-      // navigation) — just adopt it.
-      try { best.setAttribute('data-ytnf-moved', '1'); } catch (e) {}
-      MTAB.relMoved = true;
-      return;
-    }
-    MTAB.relHome = { parent: mParent(best), next: best.nextSibling };
-    host.insertBefore(best, commentsEl);
-    try { best.setAttribute('data-ytnf-moved', '1'); } catch (e) {}
-    MTAB.relMoved = true;
-    log('mobile watch: recommendations beside the comments');
-  }
+  /* ---- watch-page tabs: REMOVED in v2.33 (Kurt: revert) ----
+   * The v2.24 Recommended | Comments tabs (rail custody,
+   * tab bar, reconcile, watchdog) never worked reliably on
+   * his build — the rail ended up small, then empty. The
+   * watch page below the player is stock YouTube again:
+   * no moving the rail, no hiding sections, no rail styles.
+   * Everything else in the mobile layer stays. */
   function mobileGridInfo() {
     // What the grid actually did — read by the debug log so a
     // pasted log settles how this YouTube build lays out its
@@ -800,18 +580,6 @@
       '#avatar-link yt-img-shadow{width:calc(40px*var(--ytnf-page-scale,1))!important;height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-grid-video-renderer':
       '#video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
-    'ytd-compact-video-renderer':
-      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      'ytd-thumbnail{width:100%!important;height:auto!important}' +
-      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
-    'ytd-compact-radio-renderer':
-      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      'ytd-thumbnail{width:100%!important;height:auto!important}' +
-      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
-    'ytd-compact-playlist-renderer':
-      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      'ytd-thumbnail{width:100%!important;height:auto!important}' +
-      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
     'ytd-channel-name':
       '#text{font-size:calc(14px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
     'ytd-video-meta-block':
@@ -828,16 +596,8 @@
       '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-text-inline-expander':
       '#content{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
-    // v2.29: the newer lockup components (the rail and some
-    // feeds render as these now, not compact renderers) and
-    // the attributed-string text runs the description and
-    // metadata lines are built from.
-    'yt-lockup-view-model':
-      '.yt-lockup-view-model__content-image{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      '.yt-lockup-view-model__content-image img{width:100%!important;height:auto!important}',
-    'yt-lockup-metadata-view-model':
-      '.yt-lockup-metadata-view-model__title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
-      '.yt-lockup-metadata-view-model__metadata,.yt-content-metadata-view-model__metadata-row{font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
+    // v2.29: the attributed-string text runs the
+    // description and metadata lines are built from.
     'yt-attributed-string':
       'span{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
     'ytd-video-owner-renderer':
@@ -929,8 +689,7 @@
    * which components his build actually uses. */
   var mobileDiagLoggedFor = '';
   function mobileDiagInfo() {
-    var tags = ['ytd-compact-video-renderer', 'yt-lockup-view-model',
-      'ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox',
+    var tags = ['ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox',
       'ytd-text-inline-expander', 'yt-attributed-string'];
     var parts = [];
     var any = false;
@@ -952,17 +711,6 @@
       if (n) any = true;
       parts.push(tags[i].replace(/^(ytd|yt)-/, '') + '=' + n + '/' + sr + '/' + inj);
     }
-    try {
-      var rails = document.querySelectorAll('ytd-watch-next-video-renderer');
-      if (rails && rails.length) {
-        var movedH = -1;
-        var mv = document.querySelector('ytd-watch-next-video-renderer[data-ytnf-moved]');
-        if (mv) movedH = mv.offsetHeight || 0;
-        parts.push('rail=' + rails.length + '/' + movedH +
-          ' tab=' + MTAB.tab + (MTAB.healed ? ' healed' : ''));
-        any = true;
-      }
-    } catch (e) {}
     return any ? parts.join(' ') : '';
   }
   /* v2.28 — the guide: hidden while docked, SHOWN while it
@@ -1040,7 +788,6 @@
         }
       }
     } catch (e) {}
-    mobileWatchPass();
     mobileShadowSweep();
     mobileGuidePass();
     try {
@@ -1067,7 +814,6 @@
       apply: applyMobileLayout,
       refresh: mobileRefreshClass,
       pass: mobilePass,
-      watchPass: mobileWatchPass,
       shadowSweep: mobileShadowSweep,
       guidePass: mobileGuidePass,
       gridInfo: mobileGridInfo,

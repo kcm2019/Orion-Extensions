@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.24.0';
+  var VERSION = '2.25.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -414,6 +414,22 @@
         root.style.bottom = 'auto';
         root.style.transform = '';
         root.style.zoom = String(Math.round(k * 100) / 100);
+        // v2.25: verify the zoom actually rendered. On
+        // Kurt's Orion it was silently ignored, leaving the
+        // root at 1/k size with every control bunched into
+        // the top-left of the player. If the rendered width
+        // is nowhere near the player's, fall back to the
+        // transform (works everywhere, slightly softer).
+        var host = root.parentNode || root._parent;
+        var hw = host && host.clientWidth;
+        var rw = 0;
+        try { rw = root.getBoundingClientRect().width; } catch (e) {}
+        if (hw && rw && rw < hw * 0.9) {
+          root.style.zoom = '';
+          root.style.transformOrigin = '0 0';
+          root.style.transform = 'scale(' + k + ')';
+          log('overlay scale: zoom ignored, transform fallback x' + k.toFixed(2));
+        }
       } else {
         root.style.width = '';
         root.style.height = '';

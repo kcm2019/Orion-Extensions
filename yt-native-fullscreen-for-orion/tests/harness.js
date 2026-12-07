@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.37.0');
+    assert.strictEqual(mf.version, '2.38.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.37.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.38.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2482,8 +2482,10 @@ const okFetch = (env) => (u) => {
     const css = env.injected.join('\n');
     assert.ok(css.includes('html.ytnf-mobile ytd-rich-grid-renderer'), 'rules scoped to the html class');
     assert.ok(css.includes('--ytd-rich-grid-items-per-row:2'), 'Core: two-column grid');
-    assert.ok(css.includes('ytd-watch-flexy #columns') && css.includes('flex-direction:column'),
-      'A: watch page stacks');
+    assert.ok(!css.includes('#columns{flex-direction:column'),
+      'v2.38: watch columns NOT restacked — stock arrangement restored');
+    assert.ok(!css.includes('ytd-watch-flexy #secondary'),
+      'v2.38: no rules on #secondary — the rail keeps its stock column');
     assert.ok(css.includes('ytd-mini-guide-renderer{display:none'), 'B: sidebar hidden');
     assert.ok(css.includes('min-height:calc(40px'), 'C: bigger touch targets, page-scale aware');
     assert.ok(css.includes('var(--ytnf-page-scale'), 'sizes scale to the physical screen');

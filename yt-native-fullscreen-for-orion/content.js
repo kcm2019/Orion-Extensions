@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.37.0';
+  var VERSION = '2.38.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -312,15 +312,20 @@
     'margin-left:0!important;margin-right:0!important}' +
     MS + 'ytd-grid-video-renderer{flex:0 0 calc(50% - (6px*var(--ytnf-page-scale,1)))!important;' +
     'width:calc(50% - (6px*var(--ytnf-page-scale,1)))!important;max-width:calc(50% - (6px*var(--ytnf-page-scale,1)))!important}' +
-    // A: watch page stacks — player full width, everything
-    // else in one column below it.
-    MS + 'ytd-watch-flexy{min-width:0!important}' +
-    MS + 'ytd-watch-flexy #columns{flex-direction:column!important;' +
-    'max-width:100%!important;margin-left:0!important;margin-right:0!important}' +
-    MS + 'ytd-watch-flexy #primary,' + MS + 'ytd-watch-flexy #secondary{' +
-    'width:100%!important;max-width:100%!important;min-width:0!important;' +
-    'margin-left:0!important;margin-right:0!important;padding-right:0!important}' +
-    MS + 'ytd-watch-flexy #secondary{margin-top:16px!important}' +
+    // A: watch page stacks — REMOVED in v2.38 (Kurt).
+    // The stack forced #columns into one column, which
+    // moved #secondary (the Recommended rail) below the
+    // ENTIRE #primary column — and #primary ends with the
+    // comments, which keep lazy-loading as you scroll, so
+    // the rail sat under an ever-growing comments list and
+    // was never seen. (The v2.24–v2.36 tab view masked
+    // this by physically moving the rail above the
+    // comments; with the tabs gone in v2.37 the burial was
+    // exposed.) No extension rules touch ytd-watch-flexy,
+    // #columns, #primary or #secondary now: the watch page
+    // keeps YouTube's own stock arrangement, rail in its
+    // own column beside the player, comments below the
+    // description — nothing moved, nothing hidden.
     // B: the docked sidebar goes away; content takes the width.
     // v2.28: the mini guide (icon rail) is always safe to
     // hide, but ytd-guide-renderer is BOTH the docked sidebar
@@ -389,12 +394,10 @@
     'min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-comments #content-text{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.5!important}' +
     MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}' +
-    // Watch tabs: the hidden section is display:none, so
-    // comment continuations loading underneath can never
-    // push the recommendations around. (The rail SIZING
-    // rules from v2.26 stay reverted — Kurt, v2.33/v2.34.)
-    // Recommended rail sizing — restored in v2.35 to its
-    // v2.29 form (the last state Kurt saw working).
+    // Recommended rail sizing ONLY (v2.35 restored the
+    // v2.29 form): item spacing and text sizes inside the
+    // rail. No hiding, no moving, no arrangement rules —
+    // the rail stays where YouTube puts it (v2.38).
     MS + 'ytd-watch-next-video-renderer ytd-compact-video-renderer,' +
     MS + 'ytd-watch-next-video-renderer ytd-compact-radio-renderer,' +
     MS + 'ytd-watch-next-video-renderer ytd-compact-playlist-renderer{' +

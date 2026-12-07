@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.25.0';
+  var VERSION = '2.26.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -324,12 +324,41 @@
     // plain 15px title renders at ~6 physical px — multiplying
     // by the page scale makes sizes mean what they say on the
     // actual screen.
-    MS + 'yt-chip-cloud-chip-renderer{min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
+    // Chips (v2.26 fix): v2.23 forced min-height:40px*scale
+    // on every chip, which stretched them into tall blobs
+    // hanging over the first row (Kurt's screenshot). Scale
+    // the font and padding instead — the chip sizes itself.
+    MS + 'yt-chip-cloud-chip-renderer{font-size:calc(14px*var(--ytnf-page-scale,1))!important;min-height:0!important}' +
+    MS + 'yt-chip-cloud-chip-renderer #chip-container{padding:calc(7px*var(--ytnf-page-scale,1)) calc(12px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-feed-filter-chip-bar-renderer{height:auto!important}' +
     MS + 'ytd-masthead yt-icon-button{width:calc(44px*var(--ytnf-page-scale,1))!important;' +
     'height:calc(44px*var(--ytnf-page-scale,1))!important}' +
+    // Masthead (v2.26, Kurt): a bigger, app-like top bar.
+    // YouTube sizes the bar and the page's top offset from
+    // --ytd-masthead-height, so scaling the variable grows
+    // the bar and pushes content down in step; the container
+    // height is set directly as well, plus readable search
+    // text and a larger avatar.
+    MS + 'ytd-masthead{--ytd-masthead-height:calc(56px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-masthead #container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-masthead #search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-masthead #avatar-btn img{width:calc(34px*var(--ytnf-page-scale,1))!important;' +
+    'height:calc(34px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-thumbnail #time-status{font-size:calc(12px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-rich-item-renderer #video-title,' +
     MS + 'ytd-grid-video-renderer #video-title{' +
-    'font-size:calc(15px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    'font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    // Home text (v2.26, Kurt): channel names and the
+    // views/time line scale up with the titles.
+    MS + 'ytd-rich-item-renderer ytd-channel-name,' +
+    MS + 'ytd-grid-video-renderer ytd-channel-name{' +
+    'font-size:calc(13.5px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    MS + 'ytd-rich-item-renderer #metadata-line,' +
+    MS + 'ytd-grid-video-renderer #metadata-line{' +
+    'font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    MS + 'ytd-rich-item-renderer #avatar-link img,' +
+    MS + 'ytd-grid-video-renderer #avatar-link img{' +
+    'width:calc(40px*var(--ytnf-page-scale,1))!important;height:calc(40px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-video-renderer #video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
     MS + 'ytd-rich-item-renderer ytd-menu-renderer yt-icon-button,' +
     MS + 'ytd-video-renderer ytd-menu-renderer yt-icon-button{' +
@@ -348,7 +377,25 @@
     // so comment continuations loading underneath can never
     // push the recommendations around.
     MS + 'ytd-comments.ytnf-tab-hide{display:none!important}' +
-    MS + 'ytd-watch-next-video-renderer.ytnf-tab-hide{display:none!important}';
+    MS + 'ytd-watch-next-video-renderer.ytnf-tab-hide{display:none!important}' +
+    // Recommended rail (v2.26, Kurt): bigger thumbnails and
+    // readable text in the up-next list — thumbnail takes
+    // 44% of the row, title and meta run through the page
+    // scale like everything else.
+    MS + 'ytd-watch-next-video-renderer ytd-compact-video-renderer,' +
+    MS + 'ytd-watch-next-video-renderer ytd-compact-radio-renderer,' +
+    MS + 'ytd-watch-next-video-renderer ytd-compact-playlist-renderer{' +
+    'margin-bottom:calc(10px*var(--ytnf-page-scale,1))!important}' +
+    MS + 'ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%!important;' +
+    'width:44%!important;max-width:44%!important}' +
+    MS + 'ytd-watch-next-video-renderer ytd-thumbnail{width:100%!important;height:auto!important}' +
+    MS + 'ytd-watch-next-video-renderer ytd-thumbnail img{width:100%!important;height:auto!important}' +
+    MS + 'ytd-watch-next-video-renderer #video-title{' +
+    'font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
+    MS + 'ytd-watch-next-video-renderer ytd-channel-name{' +
+    'font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
+    MS + 'ytd-watch-next-video-renderer #metadata-line{' +
+    'font-size:calc(12.5px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}';
   var mobileStyleEl = null;
   var mobileWired = false;
   function mobileSmallScreen() {
@@ -501,10 +548,10 @@
       b.dataset.ytnfTab = pair[0];
       b.textContent = pair[1];
       b.style.cssText =
-        'flex:1 1 0;cursor:pointer;border-radius:999px;color:inherit;' +
+        'flex:1 1 0;cursor:pointer;border-radius:999px;' +
         'border:1px solid rgba(128,128,128,.45);background:transparent;' +
         'padding:calc(10px*var(--ytnf-page-scale,1)) 0;' +
-        'font-size:calc(14.5px*var(--ytnf-page-scale,1));';
+        'font-size:calc(15.5px*var(--ytnf-page-scale,1));';
       b.addEventListener('click', function () {
         MTAB.tab = pair[0];
         mobileApplyTabs();
@@ -532,11 +579,27 @@
       else rel.classList.add('ytnf-tab-hide');
     }
     if (MTAB.bar) {
+      // v2.26 (Kurt): explicit theme colours — the old
+      // colour:inherit left the labels black on the dark
+      // page (WebKit's button default wins the inheritance
+      // chain here), unreadable in dark mode and weak in
+      // light. YouTube's own chip contrast instead: solid
+      // inverted pill for the active tab.
+      var dark = true;
+      try { dark = pageTheme() !== 'light'; } catch (e) {}
       for (var i = 0; i < MTAB.bar.children.length; i++) {
         var b = MTAB.bar.children[i];
         var active = b.dataset && b.dataset.ytnfTab === MTAB.tab;
-        b.style.background = active ? 'rgba(128,128,128,.30)' : 'transparent';
-        b.style.fontWeight = active ? '700' : '500';
+        if (active) {
+          b.style.background = dark ? '#f1f1f1' : '#0f0f0f';
+          b.style.color = dark ? '#0f0f0f' : '#ffffff';
+          b.style.borderColor = 'transparent';
+        } else {
+          b.style.background = dark ? 'rgba(255,255,255,.13)' : 'rgba(0,0,0,.07)';
+          b.style.color = dark ? '#ffffff' : '#0f0f0f';
+          b.style.borderColor = dark ? 'rgba(255,255,255,.28)' : 'rgba(0,0,0,.20)';
+        }
+        b.style.fontWeight = active ? '700' : '600';
       }
     }
   }

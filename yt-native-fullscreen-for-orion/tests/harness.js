@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.25.0');
+    assert.strictEqual(mf.version, '2.26.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.26.0', update_link: 'https://example.com/yt-2.26.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.27.0', update_link: 'https://example.com/yt-2.27.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.26.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.27.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.25.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.26.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2493,6 +2493,14 @@ const okFetch = (env) => (u) => {
     assert.ok(env.sandbox.document.documentElement._classes.has('ytnf-mobile'),
       'class active from the screen size despite the 980px viewport');
     assert.ok(env.sandbox.window.__ytnfMobile.on(), 'layer reports active');
+    const sheet226 = env.injected.join('\n');
+    assert.ok(sheet226.includes('--ytd-masthead-height:calc(56px'), 'masthead grows via its height variable');
+    assert.ok(!sheet226.includes('yt-chip-cloud-chip-renderer{min-height:calc(40px'),
+      'the chip-stretching min-height rule is gone');
+    assert.ok(sheet226.includes('ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%'),
+      'recommended thumbnails take 44% of the row');
+    assert.ok(sheet226.includes('ytd-rich-item-renderer #metadata-line'),
+      'home metadata line scales too');
     console.log('PASS 84 mobile layout activates on a small screen (desktop viewport)');
   }
   {
@@ -2561,7 +2569,14 @@ const okFetch = (env) => (u) => {
     assert.ok(!rel._classes.has('ytnf-tab-hide'), 'recommendations visible by default');
     const commentsBtn = bar.children.find((c) => c.dataset && c.dataset.ytnfTab === 'comments');
     const recBtn = bar.children.find((c) => c.dataset && c.dataset.ytnfTab === 'related');
+    // v2.26: explicit theme colours on the tabs (dark theme
+    // in the harness) — active is a solid light pill with
+    // dark text, inactive is light text.
+    assert.strictEqual(recBtn.style.background, '#f1f1f1', 'active tab is a solid pill');
+    assert.strictEqual(recBtn.style.color, '#0f0f0f', 'active tab text is dark on it');
+    assert.strictEqual(commentsBtn.style.color, '#ffffff', 'inactive tab text is light');
     commentsBtn.click();
+    assert.strictEqual(commentsBtn.style.background, '#f1f1f1', 'clicked tab becomes the solid pill');
     assert.ok(!commentsEl._classes.has('ytnf-tab-hide'), 'Comments tab shows the comments');
     assert.ok(rel._classes.has('ytnf-tab-hide'), 'Comments tab hides the recommendations');
     recBtn.click();

@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.38.0';
+  var VERSION = '2.39.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -858,6 +858,87 @@
       },
     };
   } catch (e) {}
+
+  /* v2.39 — blank watch page self-heal (Kurt): on the
+   * first navigation after boot, the video plays but the
+   * page is completely blank until a manual reload. The
+   * watch page either never stamps or never paints during
+   * that first SPA swap. Whatever the mechanism, the cure
+   * he already uses is a reload — so detect playing-but-
+   * blank a few seconds after each navigation, nudge a
+   * repaint first, and if it is still blank, reload ONCE
+   * for that video (sessionStorage-guarded, so it can
+   * never loop). A proactive repaint nudge also fires on
+   * the first watch navigation after boot, which is when
+   * he sees it. */
+  var BW = { vid: null, navAt: 0, nudged: false, navs: 0, bootedOnWatch: false };
+  try {
+    BW.bootedOnWatch = isWatchPage();
+    BW.vid = currentVideoId();
+    BW.navAt = Date.now();
+  } catch (e) {}
+  function bwNudge() {
+    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    try {
+      var root = document.getElementById('ytnf-apple');
+      if (root && root.style) {
+        var prev = root.style.display;
+        root.style.display = 'none';
+        void root.offsetHeight;
+        root.style.display = prev;
+      }
+    } catch (e) {}
+  }
+  function bwBlank() {
+    try {
+      var v = document.querySelector('video.html5-main-video, video');
+      if (!v || v.paused || !(v.currentTime > 1)) return false;
+      var flexy = document.querySelector('ytd-watch-flexy');
+      if (!flexy) return true;
+      var h = 0;
+      try { h = flexy.offsetHeight || 0; } catch (e) {}
+      return h < 100;
+    } catch (e) { return false; }
+  }
+  function bwTick() {
+    try {
+      if (!isWatchPage()) { BW.vid = null; return; }
+      if (typeof document !== 'undefined' && document.hidden) return;
+      var vid = currentVideoId();
+      var now = Date.now();
+      if (vid !== BW.vid) {
+        BW.vid = vid;
+        BW.navAt = now;
+        BW.nudged = false;
+        BW.navs++;
+        if (BW.navs === 1 && !BW.bootedOnWatch) {
+          setTimeout(function () {
+            bwNudge();
+            log('blankwatch: proactive repaint nudge (first watch navigation)');
+          }, 700);
+        }
+        return;
+      }
+      if (!vid) return;
+      if (now - BW.navAt < 2500) return;
+      if (!bwBlank()) return;
+      if (!BW.nudged) {
+        BW.nudged = true;
+        BW.navAt = now - 1000; // re-check on a later tick
+        bwNudge();
+        log('blankwatch: video playing but watch page blank — repaint nudge');
+        return;
+      }
+      var done = null;
+      try { done = sessionStorage.getItem('ytnf_blank_reload'); } catch (e) {}
+      if (done === vid) return;
+      try { sessionStorage.setItem('ytnf_blank_reload', vid); } catch (e) {}
+      log('blankwatch: still blank after nudge — reloading once');
+      try { location.reload(); } catch (e) {}
+    } catch (e) {}
+  }
+  try { setInterval(bwTick, 1000); } catch (e) {}
+  try { window.__ytnfBlankWatch = { tick: bwTick, blank: bwBlank, state: BW }; } catch (e) {}
 
   /* v2.28 — first boot: apply the layer NOW, on the default
    * prefs, instead of waiting for the storage round-trip

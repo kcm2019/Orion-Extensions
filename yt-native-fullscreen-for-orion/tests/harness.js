@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.38.0');
+    assert.strictEqual(mf.version, '2.39.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1720,7 +1720,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.38.0', update_link: 'https://example.com/yt-2.38.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.40.0', update_link: 'https://example.com/yt-2.40.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1734,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.38.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.40.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1751,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.38.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.39.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2711,5 +2711,55 @@ const okFetch = (env) => (u) => {
     console.log('PASS 90 v2.29 inject-once semantics restored');
   }
 
-  console.log('ALL 88 TESTS PASS');
+  // 92. v2.39 blank watch page self-heal: video playing
+  // but no watch page stamped -> repaint nudge first, then
+  // ONE reload for that video, never a second. A healthy
+  // page (flexy stamped tall) is left alone.
+  {
+    const video = makeVideo();
+    video.currentTime = 5;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    const store = {};
+    env.sandbox.sessionStorage = {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+    };
+    let reloads = 0;
+    env.sandbox.location.reload = () => { reloads++; };
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const doc = env.sandbox.document;
+    const BW = env.sandbox.window.__ytnfBlankWatch;
+    assert.ok(BW, 'blank watchdog exposed');
+    doc.querySelector = (sel) => {
+      if (sel.includes('ytd-watch-flexy')) return null; // never stamped
+      if (sel.includes('video')) return video;
+      return null;
+    };
+    assert.strictEqual(BW.blank(), true, 'playing + no flexy reads as blank');
+    BW.state.navAt = Date.now() - 10000;
+    BW.tick();
+    assert.strictEqual(BW.state.nudged, true, 'first blank check nudges a repaint');
+    assert.strictEqual(reloads, 0, 'no reload before the nudge gets its chance');
+    BW.state.navAt = Date.now() - 10000;
+    BW.tick();
+    assert.strictEqual(reloads, 1, 'still blank after the nudge: reload once');
+    BW.state.navAt = Date.now() - 10000;
+    BW.tick();
+    assert.strictEqual(reloads, 1, 'never reloads twice for the same video');
+    const flexy = doc.createElement('ytd-watch-flexy');
+    flexy.offsetHeight = 800;
+    doc.querySelector = (sel) => {
+      if (sel.includes('ytd-watch-flexy')) return flexy;
+      if (sel.includes('video')) return video;
+      return null;
+    };
+    assert.strictEqual(BW.blank(), false, 'stamped page is not blank');
+    console.log('PASS 92 blank watch page: nudge, then one guarded reload');
+  }
+
+  console.log('ALL 89 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

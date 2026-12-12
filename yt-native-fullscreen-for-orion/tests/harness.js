@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.39.0');
+    assert.strictEqual(mf.version, '2.40.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1403,17 +1403,20 @@ const okFetch = (env) => (u) => {
 
 
 
-  // 47. Below-the-player glass (v2.11): player.css covers the
-  // Queue box + description and still obeys the paint-only rule.
+  // 47. player.css (v2.40): NO below-player rules at all
+  // (Kurt: remove all code modifying comments/recommended)
+  // and the paint-only rule still holds.
   {
     const rawCss = fs.readFileSync(__dirname + '/../player.css', 'utf8');
     const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, ''); // rules only, not comments (same as test 16)
-    assert.ok(css.includes('ytd-playlist-panel-renderer'), 'queue box is glassed');
-    assert.ok(css.includes('#description'), 'description is glassed');
+    assert.ok(!css.includes('ytd-playlist-panel-renderer'), 'queue box untouched');
+    assert.ok(!css.includes('#description'), 'description untouched');
+    assert.ok(!css.includes('ytd-watch-metadata') && !css.includes('ytd-comments') &&
+      !css.includes('ytd-watch-next'), 'comments/recommended/metadata untouched');
     for (const bad of ['display:none', 'display: none', 'visibility:hidden', 'visibility: hidden', 'opacity:0;', 'opacity: 0;', 'pointer-events:none', 'pointer-events: none']) {
       assert.ok(!css.includes(bad), 'player.css stays paint-only (found ' + bad + ')');
     }
-    console.log('PASS 47 player.css: description + queue glass, paint-only intact');
+    console.log('PASS 47 player.css: no below-player rules, paint-only intact');
   }
 
   // 48. Queue panel touch drag (v2.15): the row lifts and rides
@@ -1461,47 +1464,6 @@ const okFetch = (env) => (u) => {
     assert.strictEqual(itemA.style.transform, '', 'transforms cleaned up');
     assert.ok(!itemA._classes.has('ytnf-dragging'), 'lift class removed');
     console.log('PASS 48 queue panel: visual drag, single-shot commit');
-  }
-
-  // 49. Below-player glass (v2.12): the description lives inside
-  // ytd-watch-metadata's shadow root, unreachable from page CSS —
-  // the glass style must be injected INTO the shadow roots, and
-  // re-applying must not duplicate it.
-  {
-    const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
-    env.sandbox.fetch = okFetch(env);
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const mkShadow = () => ({
-      children: [],
-      appendChild(c) { this.children.push(c); return c; },
-      querySelector(sel) {
-        if (String(sel).includes('data-ytnf-glass')) {
-          return this.children.find((c) => c.__ytnfGlass) || null;
-        }
-        return null;
-      },
-    });
-    const panelHost = { shadowRoot: mkShadow(), style: {} };
-    const metaHost = { shadowRoot: mkShadow(), style: {} };
-    const doc = env.sandbox.document;
-    const origQS = doc.querySelector.bind(doc);
-    doc.querySelector = (sel) => {
-      if (sel === 'ytd-playlist-panel-renderer') return panelHost;
-      if (sel === 'ytd-watch-metadata') return metaHost;
-      return origQS(sel);
-    };
-    env.sandbox.window.__ytnfStyleBelow();
-    assert.ok(panelHost.shadowRoot.children.some((c) => String(c.textContent || '').includes(':host')),
-      'panel shadow glass injected');
-    assert.ok(metaHost.shadowRoot.children.some((c) => String(c.textContent || '').includes('#description')),
-      'description shadow glass injected');
-    assert.strictEqual(panelHost.style.background, 'rgba(30,30,34,.94)', 'panel host inline glass set');
-    env.sandbox.window.__ytnfStyleBelow();
-    assert.strictEqual(panelHost.shadowRoot.children.length, 1, 'no duplicate panel style');
-    assert.strictEqual(metaHost.shadowRoot.children.length, 1, 'no duplicate metadata style');
-    console.log('PASS 49 below-player glass injected into shadow roots');
   }
 
   // 50. AirPlay active glow (v2.13): while playback is wireless,
@@ -1720,7 +1682,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.40.0', update_link: 'https://example.com/yt-2.40.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.41.0', update_link: 'https://example.com/yt-2.41.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1734,7 +1696,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.40.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.41.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1751,7 +1713,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.39.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.40.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -1759,29 +1721,6 @@ const okFetch = (env) => (u) => {
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'diag').length === 1,
       'Copy Debug Log row in Settings');
     console.log('PASS 57 diagnostics snapshot + settings row');
-  }
-
-  // 58. Below-player rebuild (v2.14): near-solid grouped cards,
-  // no backdrop blur, no forced-transparent internals; manifest
-  // loads the update checker and allows the SponsorBlock API.
-  {
-    const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
-    env.sandbox.fetch = okFetch(env);
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const bg = env.sandbox.window.__ytnfBelowGlass;
-    assert.ok(bg.panel.includes('rgba(30,30,34'), 'panel is the near-solid card');
-    assert.ok(!bg.panel.includes('backdrop-filter'), 'no blur over the scrolling queue');
-    assert.ok(!bg.panel.includes('#items'), 'panel internals not forced transparent');
-    assert.ok(bg.metadata.includes('#description'), 'description styled');
-    assert.ok(!bg.metadata.includes('backdrop-filter'), 'description has no blur');
-    const css = fs.readFileSync(__dirname + '/../player.css', 'utf8');
-    assert.ok(css.includes('rgba(10, 132, 255, 0.16)'), 'selected queue row is blue-tinted');
-    const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
-    assert.ok(mf.content_scripts[0].js.includes('update-check.js'), 'manifest loads update-check.js first');
-    assert.ok(mf.permissions.includes('*://sponsor.ajay.app/*'), 'manifest allows the SponsorBlock API');
-    console.log('PASS 58 below-player rebuild values + manifest');
   }
 
   // 59. Hold-to-2x hides YouTube's own 2x indicator (v2.14.1, Kurt):
@@ -1832,118 +1771,6 @@ const okFetch = (env) => (u) => {
     assert.ok(toast.style.cssText.includes('blur(24px)'), 'glass blur');
     assert.ok(toast.style.cssText.includes('padding:11px 18px'), 'padded');
     console.log('PASS 60 toast above the scrub bar, liquid glass');
-  }
-
-  // 61. Metadata card (v2.15, Kurt): the title / channel /
-  // description block is one grouped card; the description is
-  // the inset card inside it.
-  {
-    const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
-    env.sandbox.fetch = okFetch(env);
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const metaHost = { shadowRoot: null, style: {} };
-    const doc = env.sandbox.document;
-    const origQS = doc.querySelector.bind(doc);
-    doc.querySelector = (sel) => (sel === 'ytd-watch-metadata' ? metaHost : origQS(sel));
-    env.sandbox.window.__ytnfStyleBelow();
-    assert.strictEqual(metaHost.style.background, 'rgba(30,30,34,.94)', 'metadata host is the grouped card');
-    assert.strictEqual(metaHost.style.borderRadius, '16px', 'card radius');
-    const bg = env.sandbox.window.__ytnfBelowGlass;
-    assert.ok(bg.metadata.includes('rgba(255,255,255,.07)'), 'description is the inset card');
-    console.log('PASS 61 metadata grouped card + inset description');
-  }
-
-  // 62. Queue Liquid Glass (v2.16, Kurt): with the toggle on,
-  // the panel wears the player's liquid glass (sheen + blur);
-  // off, it keeps the near-solid card.
-  {
-    const video = makeVideo();
-    const env = makeEnv({
-      video,
-      playerResponse: captionPR([ytTrack('en', '', 'English')]),
-      initialPrefs: { liquidGlass: true },
-    });
-    env.sandbox.fetch = okFetch(env);
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const mkShadow = () => ({
-      children: [],
-      appendChild(c) { this.children.push(c); return c; },
-      querySelector(sel) {
-        if (String(sel).includes('data-ytnf-glass')) {
-          return this.children.find((c) => c.__ytnfGlass) || null;
-        }
-        return null;
-      },
-    });
-    const panelHost = { shadowRoot: mkShadow(), style: {} };
-    const doc = env.sandbox.document;
-    const origQS = doc.querySelector.bind(doc);
-    doc.querySelector = (sel) => (sel === 'ytd-playlist-panel-renderer' ? panelHost : origQS(sel));
-    env.sandbox.window.__ytnfStyleBelow();
-    assert.ok(String(panelHost.style.backdropFilter).includes('blur(24px)'), 'panel host blurs (liquid)');
-    assert.ok(String(panelHost.style.background).includes('linear-gradient'), 'panel host sheen (liquid)');
-    const st = panelHost.shadowRoot.children[0];
-    assert.ok(st && st.textContent.includes('backdrop-filter'), 'shadow glass is the liquid variant');
-    const bg = env.sandbox.window.__ytnfBelowGlass;
-    assert.ok(bg.panelLiquid.includes('linear-gradient'), 'liquid variant defined');
-    assert.ok(!bg.panel.includes('backdrop-filter'), 'classic variant stays near-solid');
-    console.log('PASS 62 queue panel: true Liquid Glass with the toggle on');
-  }
-
-  // 63. Popup menus (v2.16): the queue rows' three-dot menu
-  // component gets the glass treatment in player.css.
-  {
-    const css = fs.readFileSync(__dirname + '/../player.css', 'utf8');
-    assert.ok(css.includes('ytd-menu-popup-renderer'), 'menu popup styled');
-    assert.ok(css.includes('tp-yt-paper-listbox'), 'menu listbox transparent over the glass');
-    console.log('PASS 63 popup menus: glass UI');
-  }
-
-  // 64. Light mode (v2.17, Kurt): when the page background is
-  // light, the below-player cards go light too (dark mode is
-  // untouched — every earlier below-player test runs dark).
-  {
-    const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
-    env.sandbox.fetch = okFetch(env);
-    env.sandbox.getComputedStyle = () => ({ backgroundColor: 'rgb(255, 255, 255)' });
-    vm.runInContext(src, env.sandbox);
-    await flush();
-    const mkShadow = () => ({
-      children: [],
-      appendChild(c) { this.children.push(c); return c; },
-      querySelector(sel) {
-        if (String(sel).includes('data-ytnf-glass')) {
-          return this.children.find((c) => c.__ytnfGlass) || null;
-        }
-        return null;
-      },
-    });
-    const panelHost = { shadowRoot: mkShadow(), style: {} };
-    const metaHost = { shadowRoot: mkShadow(), style: {} };
-    const doc = env.sandbox.document;
-    const origQS = doc.querySelector.bind(doc);
-    doc.querySelector = (sel) => {
-      if (sel === 'ytd-playlist-panel-renderer') return panelHost;
-      if (sel === 'ytd-watch-metadata') return metaHost;
-      return origQS(sel);
-    };
-    env.sandbox.window.__ytnfStyleBelow();
-    assert.strictEqual(env.sandbox.document.documentElement.attrs['data-ytnf-theme'], 'light',
-      'theme stamped for player.css');
-    assert.strictEqual(panelHost.style.background, 'rgba(255,255,255,.94)', 'queue card is light');
-    assert.strictEqual(metaHost.style.background, 'rgba(255,255,255,.94)', 'metadata card is light');
-    const metaCss = metaHost.shadowRoot.children[0];
-    assert.ok(metaCss && metaCss.textContent.includes('#0f0f0f'), 'description text re-pointed to dark ink');
-    const bg = env.sandbox.window.__ytnfBelowGlass;
-    assert.ok(bg.panel.includes('rgba(30,30,34'), 'dark classic variant unchanged');
-    assert.ok(bg.metadata.includes('rgba(255,255,255,.07)'), 'dark metadata variant unchanged');
-    const css = fs.readFileSync(__dirname + '/../player.css', 'utf8');
-    assert.ok(css.includes('html[data-ytnf-theme="light"] ytd-menu-popup-renderer'), 'menus have a light twin');
-    console.log('PASS 64 light mode: below-player cards follow the page theme');
   }
 
   // 65. End of video (v2.18, Kurt): iOS exits native fullscreen
@@ -2487,7 +2314,7 @@ const okFetch = (env) => (u) => {
     assert.ok(!css.includes('ytd-watch-flexy #secondary'),
       'v2.38: no rules on #secondary — the rail keeps its stock column');
     assert.ok(css.includes('ytd-mini-guide-renderer{display:none'), 'B: sidebar hidden');
-    assert.ok(css.includes('min-height:calc(40px'), 'C: bigger touch targets, page-scale aware');
+    assert.ok(css.includes('min-height:calc(44px'), 'C: bigger touch targets, page-scale aware');
     assert.ok(css.includes('var(--ytnf-page-scale'), 'sizes scale to the physical screen');
     assert.ok(!css.includes('ytnf-tab-hide'), 'v2.37: tab view removed, no tab-hide rules');
     assert.ok(css.includes('ytd-rich-item-renderer{flex:0 0 calc(50% - (6px*var(--ytnf-page-scale,1)))'),
@@ -2502,8 +2329,10 @@ const okFetch = (env) => (u) => {
       'v2.36: masthead fully stock — no height variable in the sheet');
     assert.ok(!sheet226.includes('yt-chip-cloud-chip-renderer{min-height:calc(40px'),
       'the chip-stretching min-height rule is gone');
-    assert.ok(sheet226.includes('ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%'),
-      'recommended thumbnails take 44% of the row (v2.29 form, restored in v2.35)');
+    assert.ok(!sheet226.includes('ytd-watch-next-video-renderer'),
+      'v2.40: no Recommended rail rules in the sheet at all');
+    assert.ok(!sheet226.includes('ytd-comments') && !sheet226.includes('ytd-watch-metadata'),
+      'v2.40: no comments/metadata rules in the sheet at all');
     assert.ok(sheet226.includes('ytd-rich-item-renderer #metadata-line'),
       'home metadata line scales too');
     console.log('PASS 84 mobile layout activates on a small screen (desktop viewport)');
@@ -2643,9 +2472,11 @@ const okFetch = (env) => (u) => {
     console.log('PASS 88 overlay scales to the floating window size');
   }
 
-  // 89. v2.29 recursive sweep: rail items that live INSIDE
-  // another component's shadow root (unreachable from the
-  // document) still get their sizing style.
+  // 89. Recursive sweep: items that live INSIDE another
+  // component's shadow root (unreachable from the
+  // document) still get their sizing style. (v2.40: the
+  // fixture is a rich item nested in the grid — watch-page
+  // components are no longer sweep targets at all.)
   {
     const video = makeVideo();
     const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
@@ -2661,16 +2492,16 @@ const okFetch = (env) => (u) => {
       querySelector() { return null; },
       querySelectorAll(sel) { return map[sel] || []; },
     });
-    const compact = doc.createElement('ytd-thumbnail');
+    const compact = doc.createElement('ytd-rich-item-renderer');
     compact.shadowRoot = fakeRoot({});
-    const container = doc.createElement('ytd-watch-next-video-renderer');
-    container.shadowRoot = fakeRoot({ 'ytd-thumbnail': [compact] });
+    const container = doc.createElement('ytd-rich-grid-renderer');
+    container.shadowRoot = fakeRoot({ 'ytd-rich-item-renderer': [compact] });
     doc.querySelectorAll = (sel) =>
-      sel === 'ytd-watch-next-video-renderer' ? [container] : [];
+      sel === 'ytd-rich-grid-renderer' ? [container] : [];
     env.sandbox.window.__ytnfMobile.shadowSweep();
     const styles = compact.shadowRoot.children.filter((c) => c.tagName === 'STYLE');
     assert.strictEqual(styles.length, 1, 'nested compact item got its shadow style');
-    assert.ok(styles[0].textContent.includes('time-status'), 'nested style carries the badge rule');
+    assert.ok(styles[0].textContent.includes('video-title'), 'nested style carries the title rule');
     console.log('PASS 89 sweep reaches items nested inside other shadow roots');
   }
 
@@ -2761,5 +2592,5 @@ const okFetch = (env) => (u) => {
     console.log('PASS 92 blank watch page: nudge, then one guarded reload');
   }
 
-  console.log('ALL 89 TESTS PASS');
+  console.log('ALL 83 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.39.0';
+  var VERSION = '2.40.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -384,34 +384,11 @@
     MS + 'ytd-video-renderer #video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
     MS + 'ytd-rich-item-renderer ytd-menu-renderer yt-icon-button,' +
     MS + 'ytd-video-renderer ytd-menu-renderer yt-icon-button{' +
-    'min-width:calc(44px*var(--ytnf-page-scale,1))!important;min-height:calc(44px*var(--ytnf-page-scale,1))!important}' +
-    // Watch page (v2.23): title and the like/share row scale
-    // up too, and comment text becomes readable.
-    MS + 'ytd-watch-metadata h1{font-size:calc(19px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
-    MS + 'ytd-watch-metadata #top-row ytd-menu-renderer,' +
-    MS + 'ytd-watch-metadata #actions-inner button,' +
-    MS + 'ytd-watch-metadata #actions-inner yt-button-shape button{' +
-    'min-height:calc(40px*var(--ytnf-page-scale,1))!important}' +
-    MS + 'ytd-comments #content-text{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.5!important}' +
-    MS + 'ytd-comments #author-text{font-size:calc(13px*var(--ytnf-page-scale,1))!important}' +
-    // Recommended rail sizing ONLY (v2.35 restored the
-    // v2.29 form): item spacing and text sizes inside the
-    // rail. No hiding, no moving, no arrangement rules —
-    // the rail stays where YouTube puts it (v2.38).
-    MS + 'ytd-watch-next-video-renderer ytd-compact-video-renderer,' +
-    MS + 'ytd-watch-next-video-renderer ytd-compact-radio-renderer,' +
-    MS + 'ytd-watch-next-video-renderer ytd-compact-playlist-renderer{' +
-    'margin-bottom:calc(10px*var(--ytnf-page-scale,1))!important}' +
-    MS + 'ytd-watch-next-video-renderer a#thumbnail{flex:0 0 44%!important;' +
-    'width:44%!important;max-width:44%!important}' +
-    MS + 'ytd-watch-next-video-renderer ytd-thumbnail{width:100%!important;height:auto!important}' +
-    MS + 'ytd-watch-next-video-renderer ytd-thumbnail img{width:100%!important;height:auto!important}' +
-    MS + 'ytd-watch-next-video-renderer #video-title{' +
-    'font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
-    MS + 'ytd-watch-next-video-renderer ytd-channel-name{' +
-    'font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
-    MS + 'ytd-watch-next-video-renderer #metadata-line{' +
-    'font-size:calc(12.5px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}';
+    'min-width:calc(44px*var(--ytnf-page-scale,1))!important;min-height:calc(44px*var(--ytnf-page-scale,1))!important}';
+    // v2.40 (Kurt): NO watch-page rules at all — no
+    // metadata/comment text scaling, no rail sizing.
+    // Below the player is stock YouTube, untouched.
+
   var mobileStyleEl = null;
   var mobileWired = false;
   function mobileSmallScreen() {
@@ -474,7 +451,10 @@
     // While floating, scale by the window's share of the
     // viewport instead, and allow shrinking below 1.
     var floating = false;
-    try { floating = !!(typeof FLOAT !== 'undefined' && FLOAT && FLOAT.active); } catch (e) {}
+    try {
+      floating = !!(typeof FLOAT !== 'undefined' && FLOAT && FLOAT.active &&
+        FLOAT.wrap && (!document.contains || document.contains(FLOAT.wrap)));
+    } catch (e) {}
     if (floating) {
       var iw = 0;
       try { iw = window.innerWidth || 0; } catch (e) {}
@@ -491,23 +471,34 @@
         root.style.height = (100 / k) + '%';
         root.style.right = 'auto';
         root.style.bottom = 'auto';
-        root.style.transform = '';
-        root.style.zoom = String(Math.round(k * 100) / 100);
-        // v2.25: verify the zoom actually rendered. On
-        // Kurt's Orion it was silently ignored, leaving the
-        // root at 1/k size with every control bunched into
-        // the top-left of the player. If the rendered width
-        // is nowhere near the player's, fall back to the
-        // transform (works everywhere, slightly softer).
-        var host = root.parentNode || root._parent;
-        var hw = host && host.clientWidth;
-        var rw = 0;
-        try { rw = root.getBoundingClientRect().width; } catch (e) {}
-        if (hw && rw && rw < hw * 0.9) {
+        if (AUI.zoomIgnored) {
+          // v2.40: once zoom is known-ignored on this
+          // browser, go straight to the transform — the
+          // old code re-set zoom every call and relied on
+          // a same-tick measurement that could be skipped
+          // (host not laid out yet), leaving the controls
+          // bunched in the corner (Kurt's iPad).
           root.style.zoom = '';
           root.style.transformOrigin = '0 0';
           root.style.transform = 'scale(' + k + ')';
-          log('overlay scale: zoom ignored, transform fallback x' + k.toFixed(2));
+        } else {
+          root.style.transform = '';
+          root.style.zoom = String(Math.round(k * 100) / 100);
+          // v2.25: verify the zoom actually rendered. On
+          // Kurt's Orion it was silently ignored, leaving
+          // the root at 1/k size with every control bunched
+          // into the top-left of the player.
+          var host = root.parentNode || root._parent;
+          var hw = host && host.clientWidth;
+          var rw = 0;
+          try { rw = root.getBoundingClientRect().width; } catch (e) {}
+          if (hw && rw && rw < hw * 0.9) {
+            AUI.zoomIgnored = true;
+            root.style.zoom = '';
+            root.style.transformOrigin = '0 0';
+            root.style.transform = 'scale(' + k + ')';
+            log('overlay scale: zoom ignored, transform fallback x' + k.toFixed(2));
+          }
         }
       } else {
         root.style.width = '';
@@ -516,6 +507,30 @@
         root.style.bottom = '';
         root.style.transform = '';
         root.style.zoom = '';
+      }
+      // v2.40 self-correct: whatever path ran, if the root
+      // renders far narrower than the player, force it to
+      // plain full-player size. A stock overlay always
+      // beats a bunched one. (This runs on the 1s layout
+      // poll too, so any stale state heals itself.)
+      var host2 = root.parentNode || root._parent;
+      var hw2 = host2 && host2.clientWidth;
+      var rw2 = 0;
+      try { rw2 = root.getBoundingClientRect().width; } catch (e) {}
+      if (hw2 && rw2 && rw2 < hw2 * 0.9) {
+        root.style.width = '100%';
+        root.style.height = '100%';
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
+        root.style.zoom = '';
+        root.style.transform = '';
+        if (!AUI.scaleForcedStock) {
+          AUI.scaleForcedStock = true;
+          log('overlay scale: root rendered ' + Math.round(rw2) + 'px in a ' +
+            Math.round(hw2) + 'px player — forced stock size');
+        }
+      } else if (hw2 && rw2) {
+        AUI.scaleForcedStock = false;
       }
     } catch (e) {}
   }
@@ -602,47 +617,21 @@
    * and skips roots that already carry our style, so cards
    * loaded on scroll get picked up. */
   var MSHADOW = {
+    // v2.40 (Kurt): ONLY Home/masthead components. Every
+    // watch-page target (compact rail items, lockups,
+    // channel name, meta block, thumbnail badge, expander,
+    // attributed string, owner) was removed — nothing of
+    // ours touches the comments/recommended/metadata area.
     'ytd-rich-item-renderer':
       '#video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}' +
       '#avatar-link yt-img-shadow{width:calc(40px*var(--ytnf-page-scale,1))!important;height:calc(40px*var(--ytnf-page-scale,1))!important}',
     'ytd-grid-video-renderer':
       '#video-title{font-size:calc(16px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
-    'ytd-compact-video-renderer':
-      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      'ytd-thumbnail{width:100%!important;height:auto!important}' +
-      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
-    'ytd-compact-radio-renderer':
-      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      'ytd-thumbnail{width:100%!important;height:auto!important}' +
-      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
-    'ytd-compact-playlist-renderer':
-      'a#thumbnail{flex:0 0 44%!important;width:44%!important;max-width:44%!important}' +
-      'ytd-thumbnail{width:100%!important;height:auto!important}' +
-      '#video-title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}',
-    'ytd-channel-name':
-      '#text{font-size:calc(14px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
-    'ytd-video-meta-block':
-      '#metadata-line{font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
-    'ytd-thumbnail':
-      '#time-status{font-size:calc(12px*var(--ytnf-page-scale,1))!important}',
     'ytd-masthead':
       'ytd-button-renderer button{font-size:calc(14px*var(--ytnf-page-scale,1))!important}',
     'ytd-searchbox':
       '#search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
-      '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}',
-    'ytd-text-inline-expander':
-      '#content{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
-    'yt-lockup-view-model':
-      '.yt-lockup-view-model__content-image{flex:0 0 44%!important;width:44%!important;max-width:44%!important}',
-    'yt-lockup-metadata-view-model':
-      '.yt-lockup-metadata-view-model__title{font-size:calc(15.5px*var(--ytnf-page-scale,1))!important;line-height:1.35!important}' +
-      '.yt-lockup-metadata-view-model__metadata{font-size:calc(13px*var(--ytnf-page-scale,1))!important;line-height:1.4!important}',
-    // v2.29: the attributed-string text runs the
-    // description and metadata lines are built from.
-    'yt-attributed-string':
-      'span{font-size:calc(14.5px*var(--ytnf-page-scale,1))!important;line-height:1.55!important}',
-    'ytd-video-owner-renderer':
-      '#owner-sub-count{font-size:calc(13px*var(--ytnf-page-scale,1))!important}'
+      '#container{height:calc(40px*var(--ytnf-page-scale,1))!important}'
   };
   var MSHADOW_DONE = new WeakSet();
   function mobileShadowInject(host, css) {
@@ -673,9 +662,7 @@
    * The scan now descends into the shadow roots of the
    * container components and of every target it injects,
    * a few levels deep. */
-  var MSHADOW_CONTAINERS = ['ytd-watch-next-video-renderer', 'ytd-masthead',
-    'ytd-rich-grid-renderer', 'ytd-text-inline-expander', 'ytd-watch-metadata',
-    'ytd-item-section-renderer', 'ytd-section-list-renderer'];
+  var MSHADOW_CONTAINERS = ['ytd-masthead', 'ytd-rich-grid-renderer'];
   function mobileShadowScan(root, depth, seen) {
     if (!root || depth > 4) return;
     var tag, hosts, i, host, sr;
@@ -722,9 +709,7 @@
    * which components his build actually uses. */
   var mobileDiagLoggedFor = '';
   function mobileDiagInfo() {
-    var tags = ['ytd-compact-video-renderer', 'yt-lockup-view-model',
-      'ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox',
-      'ytd-text-inline-expander', 'yt-attributed-string'];
+    var tags = ['ytd-rich-item-renderer', 'ytd-masthead', 'ytd-searchbox'];
     var parts = [];
     var any = false;
     for (var i = 0; i < tags.length; i++) {
@@ -4668,7 +4653,7 @@
       wireScrollPip(player);
       if (!layoutPollStarted && typeof setInterval === 'function') {
         layoutPollStarted = true;
-        setInterval(function () { refreshLayout(); syncVideo(); refreshAdState(); floatWatchdog(); }, 1000);
+        setInterval(function () { refreshLayout(); syncVideo(); refreshAdState(); floatWatchdog(); applyOverlayScale(); }, 1000);
       }
       refreshLayout();
       applyLayoutMode();
@@ -4678,7 +4663,6 @@
       wireTapToggle();
       wireHoldSpeed();
       wireQueueTouchDrag();
-      ensureBelowPlayerGlass();
       try { if (player.classList) player.classList.add('ytnf-on'); } catch (e) {}
       injectChromeHideStyle();
       updateTransport();
@@ -5028,84 +5012,11 @@
     } catch (err) {}
   }
 
-  /* ---------------- below-the-player glass (v2.12) ----------------
-   * v2.11 tried to glass the Queue box and the description from
-   * player.css alone, and on-device NEITHER ever applied (Kurt).
-   * Live inspection of a watch page (Nov 25) showed why: the
-   * description box is a #description element inside
-   * ytd-watch-metadata's SHADOW ROOT — page CSS cannot select
-   * into a shadow tree at all — and the queue panel's paint is
-   * governed from inside ytd-playlist-panel-renderer's own
-   * shadow tree. So the glass now goes in from here: a <style>
-   * injected INTO each component's shadow root (the one place
-   * that can reach the elements painting those boxes), plus
-   * inline styles on the panel host as a second layer. A slow
-   * re-check re-applies it whenever YouTube rebuilds the nodes. */
-  var BELOW_GLASS = {
-    panel:
-      ':host { background: rgba(30,30,34,.94) !important;' +
-      ' border: 1px solid rgba(255,255,255,.10) !important;' +
-      ' border-radius: 12px !important; }' +
-      ' #header { background: rgba(30,30,34,.94) !important;' +
-      ' border-bottom: 1px solid rgba(255,255,255,.07) !important;' +
-      ' font-weight: 600; letter-spacing: -.01em; }',
-    // v2.16 (Kurt): with Liquid Glass on, the queue wears the
-    // player's true liquid glass — sheen gradient over the dark
-    // tint + backdrop blur — not the near-solid card. Internals
-    // stay untouched (the v2.12 lesson): only host + header.
-    panelLiquid:
-      ':host { background: linear-gradient(135deg, rgba(255,255,255,.20),' +
-      ' rgba(255,255,255,.05) 45%, rgba(255,255,255,.02)),' +
-      ' linear-gradient(rgba(22,22,27,.44), rgba(22,22,27,.44)) !important;' +
-      ' -webkit-backdrop-filter: blur(24px) saturate(200%) !important;' +
-      ' backdrop-filter: blur(24px) saturate(200%) !important;' +
-      ' border: 1px solid rgba(255,255,255,.16) !important;' +
-      ' border-radius: 16px !important; }' +
-      ' #header { background: transparent !important;' +
-      ' border-bottom: 1px solid rgba(255,255,255,.10) !important;' +
-      ' font-weight: 600; letter-spacing: -.01em; }',
-    panelLight:
-      ':host { background: rgba(255,255,255,.94) !important;' +
-      ' border: 1px solid rgba(0,0,0,.08) !important;' +
-      ' border-radius: 12px !important; }' +
-      ' #header { background: rgba(255,255,255,.94) !important;' +
-      ' border-bottom: 1px solid rgba(0,0,0,.06) !important;' +
-      ' font-weight: 600; letter-spacing: -.01em; }',
-    panelLiquidLight:
-      ':host { background: linear-gradient(135deg, rgba(255,255,255,.70),' +
-      ' rgba(255,255,255,.28) 45%, rgba(255,255,255,.18)),' +
-      ' linear-gradient(rgba(250,250,252,.46), rgba(250,250,252,.46)) !important;' +
-      ' -webkit-backdrop-filter: blur(24px) saturate(200%) !important;' +
-      ' backdrop-filter: blur(24px) saturate(200%) !important;' +
-      ' border: 1px solid rgba(0,0,0,.07) !important;' +
-      ' border-radius: 16px !important; }' +
-      ' #header { background: transparent !important;' +
-      ' border-bottom: 1px solid rgba(0,0,0,.06) !important;' +
-      ' font-weight: 600; letter-spacing: -.01em; }',
-    metadata:
-      // v2.15: the host is the grouped card now (inline, below);
-      // the description sits inside it as a lighter inset card,
-      // iOS grouped-list style.
-      '#description { background: rgba(255,255,255,.07) !important;' +
-      ' border-radius: 10px !important; }' +
-      ' #title h1 { font-weight: 600; letter-spacing: -.01em; }',
-    // v2.17 (Kurt): light-mode twin of the metadata card. The
-    // description's text renders light-on-dark inside this block
-    // even on a light page (YouTube scopes the block's palette
-    // separately), so the light card also re-points the text
-    // variables and the two most visible text blocks at dark
-    // ink — otherwise white text would land on a white card.
-    metadataLight:
-      ':host { --yt-spec-text-primary: #0f0f0f !important;' +
-      ' --yt-spec-text-secondary: #606060 !important; }' +
-      ' #description { background: rgba(0,0,0,.045) !important;' +
-      ' border-radius: 10px !important; color: #0f0f0f !important; }' +
-      ' #title h1 { font-weight: 600; letter-spacing: -.01em;' +
-      ' color: #0f0f0f !important; }',
-  };
-  // The page's apparent theme, measured (the computed body
-  // background is ground truth; YouTube's own [dark] attribute
-  // is the fallback). Stamped on <html> for player.css.
+  /* Below-player glass cards: REMOVED in v2.40 (Kurt:
+   * "REMOVE ALL CODE MODIFYING THIS" — the comments /
+   * recommended / metadata area is 100% stock YouTube
+   * again. No card styling, no shadow injection into
+   * watch-page components, no text scaling there. */
   function pageTheme() {
     try {
       var bg = getComputedStyle(document.body).backgroundColor || '';
@@ -5123,108 +5034,6 @@
     } catch (e) {}
     return 'dark';
   }
-  function injectShadowGlass(host, cssText, key) {
-    if (!host) return false;
-    var root = null;
-    try { root = host.shadowRoot; } catch (err) {}
-    if (!root || typeof root.appendChild !== 'function') return false;
-    var existing = null;
-    try {
-      if (typeof root.querySelector === 'function') {
-        existing = root.querySelector('style[data-ytnf-glass]');
-      }
-    } catch (err) {}
-    if (!existing && root.children) {
-      for (var i = 0; i < root.children.length; i++) {
-        if (root.children[i] && root.children[i].__ytnfGlass) { existing = root.children[i]; break; }
-      }
-    }
-    if (existing) {
-      // Variant switch (classic <-> liquid): refresh in place.
-      if (key && existing.__ytnfKey !== key) {
-        try { existing.textContent = cssText; existing.__ytnfKey = key; } catch (err) {}
-      }
-      return true;
-    }
-    try {
-      var st = document.createElement('style');
-      try { st.setAttribute('data-ytnf-glass', '1'); } catch (err) {}
-      st.__ytnfGlass = true;
-      st.__ytnfKey = key || '';
-      st.textContent = cssText;
-      root.appendChild(st);
-      return true;
-    } catch (err) { return false; }
-  }
-  function styleBelowPlayer() {
-    try {
-      var theme = pageTheme();
-      try { document.documentElement.setAttribute('data-ytnf-theme', theme); } catch (err) {}
-      var light = theme === 'light';
-      var panel = document.querySelector('ytd-playlist-panel-renderer');
-      if (panel) {
-        if (PREFS.liquidGlass) {
-          try {
-            panel.style.background = light
-              ? 'linear-gradient(135deg,rgba(255,255,255,.70),rgba(255,255,255,.28) 45%,rgba(255,255,255,.18)),' +
-                'linear-gradient(rgba(250,250,252,.46),rgba(250,250,252,.46))'
-              : 'linear-gradient(135deg,rgba(255,255,255,.20),rgba(255,255,255,.05) 45%,rgba(255,255,255,.02)),' +
-                'linear-gradient(rgba(22,22,27,.44),rgba(22,22,27,.44))';
-            panel.style.backdropFilter = 'blur(24px) saturate(200%)';
-            panel.style.webkitBackdropFilter = 'blur(24px) saturate(200%)';
-            panel.style.border = light
-              ? '1px solid rgba(0,0,0,.07)' : '1px solid rgba(255,255,255,.16)';
-            panel.style.borderRadius = '16px';
-          } catch (err) {}
-          injectShadowGlass(panel,
-            light ? BELOW_GLASS.panelLiquidLight : BELOW_GLASS.panelLiquid,
-            'liquid-' + theme);
-        } else {
-          try {
-            panel.style.background = light ? 'rgba(255,255,255,.94)' : 'rgba(30,30,34,.94)';
-            panel.style.backdropFilter = '';
-            panel.style.webkitBackdropFilter = '';
-            panel.style.border = light
-              ? '1px solid rgba(0,0,0,.08)' : '1px solid rgba(255,255,255,.10)';
-            panel.style.borderRadius = '12px';
-          } catch (err) {}
-          injectShadowGlass(panel,
-            light ? BELOW_GLASS.panelLight : BELOW_GLASS.panel,
-            'classic-' + theme);
-        }
-      }
-      var meta = document.querySelector('ytd-watch-metadata');
-      if (meta) {
-        // The title / channel / description block is one grouped
-        // card, native-iPad style; the description is the inset
-        // card inside it (shadow CSS). Colours follow the page
-        // theme (v2.17); the dark values are unchanged.
-        try {
-          meta.style.background = light ? 'rgba(255,255,255,.94)' : 'rgba(30,30,34,.94)';
-          meta.style.border = light
-            ? '1px solid rgba(0,0,0,.08)' : '1px solid rgba(255,255,255,.10)';
-          meta.style.borderRadius = '16px';
-          meta.style.padding = '14px 16px';
-          meta.style.boxSizing = 'border-box';
-        } catch (err) {}
-        injectShadowGlass(meta,
-          light ? BELOW_GLASS.metadataLight : BELOW_GLASS.metadata,
-          'meta-' + theme);
-      }
-    } catch (err) {}
-  }
-  var belowGlassTimer = null;
-  function ensureBelowPlayerGlass() {
-    styleBelowPlayer();
-    if (belowGlassTimer) return;
-    try { belowGlassTimer = setInterval(styleBelowPlayer, 2500); } catch (err) {}
-  }
-  try { window.__ytnfStyleBelow = styleBelowPlayer; } catch (err) {}
-  try { window.__ytnfBelowGlass = BELOW_GLASS; } catch (err) {}
-
-  /* ================================================================
-   * Watch-page setup / navigation
-   * ================================================================ */
   function watchVideoReplacement(player) {
     if (typeof MutationObserver !== 'function' || !player) return;
     if (CAP.observer) { try { CAP.observer.disconnect(); } catch (e) {} }

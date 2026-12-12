@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Watch replica</title>
+<style>
+  /* Approximation of stock desktop YouTube watch layout */
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Roboto, Arial, sans-serif; background: #fff; color: #0f0f0f; }
+  ytd-masthead { position: fixed; top: 0; left: 0; right: 0; height: 56px; background: #fff; z-index: 2000; display: block; }
+  ytd-masthead #container { height: 56px; display: flex; align-items: center; padding: 0 16px; gap: 16px; }
+  ytd-masthead yt-icon-button { width: 40px; height: 40px; display: block; background: #eee; border-radius: 50%; }
+  ytd-searchbox { flex: 1; max-width: 640px; margin: 0 auto; display: block; }
+  ytd-searchbox #container { height: 40px; border: 1px solid #ccc; border-radius: 20px; display: flex; align-items: center; padding: 0 16px; }
+  ytd-searchbox #search-input { border: 0; outline: 0; font-size: 16px; width: 100%; }
+  #avatar-btn img { width: 32px; height: 32px; border-radius: 50%; background: #c00; display: block; }
+  ytd-mini-guide-renderer { position: fixed; left: 0; top: 56px; width: 72px; bottom: 0; background: #fff; display: block; }
+  ytd-guide-renderer { position: fixed; left: 0; top: 56px; width: 240px; bottom: 0; background: #fff; display: none; z-index: 1500; }
+  #page-manager { margin-top: 56px; margin-left: 72px; display: block; }
+  ytd-watch-flexy { display: block; padding: 24px; }
+  #columns { display: flex; gap: 24px; max-width: 1750px; margin: 0 auto; }
+  #primary { flex: 1; min-width: 0; }
+  #secondary { width: 402px; flex: 0 0 402px; }
+  @media (max-width: 1000px) {
+    #columns { flex-direction: column; }
+    #secondary { width: 100%; flex: none; }
+  }
+  #movie_player { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; overflow: hidden; }
+  #movie_player video { width: 100%; height: 100%; display: block; background: #222; }
+  ytd-watch-metadata { display: block; padding: 12px 0; }
+  ytd-watch-metadata h1 { font-size: 20px; margin: 0 0 8px; }
+  ytd-comments { display: block; margin-top: 24px; }
+  .comment { padding: 12px 0; border-bottom: 1px solid #eee; font-size: 14px; }
+  ytd-compact-video-renderer { display: flex; gap: 8px; margin-bottom: 8px; }
+  ytd-compact-video-renderer .thumb { flex: 0 0 168px; height: 94px; background: #ddd; border-radius: 8px; }
+  ytd-compact-video-renderer .meta { font-size: 14px; }
+</style>
+<script>
+  // Query params: ?ext=1&screen=402x874
+  var q = new URLSearchParams(location.search);
+  if (q.get('screen')) {
+    var p = q.get('screen').split('x');
+    try {
+      Object.defineProperty(window, 'screen', { value: { width: +p[0], height: +p[1] } });
+    } catch (e) {}
+  }
+  window.browser = { storage: { local: {
+    get: function () { return Promise.resolve({}); },
+    set: function () { return Promise.resolve(); }
+  } } };
+  window.ytInitialPlayerResponse = {
+    videoDetails: { videoId: 'abc123', title: 'Replica video', lengthSeconds: '600' },
+    captions: { playerCaptionsTracklistRenderer: { captionTracks: [] } }
+  };
+</script>
+</head>
+<body>
+<ytd-app>
+  <ytd-masthead>
+    <div id="container">
+      <yt-icon-button id="guide-button"></yt-icon-button>
+      <div class="logo">YouTube</div>
+      <ytd-searchbox><div id="container"><input id="search-input" placeholder="Search"></div></ytd-searchbox>
+      <button id="create-btn">+ Create</button>
+      <button id="avatar-btn"><img alt=""></button>
+    </div>
+  </ytd-masthead>
+  <ytd-mini-guide-renderer></ytd-mini-guide-renderer>
+  <ytd-guide-renderer></ytd-guide-renderer>
+  <div id="page-manager">
+    <ytd-watch-flexy>
+      <div id="columns">
+        <div id="primary">
+          <div id="player">
+            <div id="movie_player" class="html5-video-player">
+              <video class="html5-main-video" src="" preload="metadata"></video>
+              <div class="ytp-chrome-bottom"></div>
+            </div>
+          </div>
+          <ytd-watch-metadata>
+            <h1>Replica video title</h1>
+            <div id="owner">Channel name · 1M subscribers</div>
+            <div id="description">Description text here.</div>
+          </ytd-watch-metadata>
+          <ytd-comments id="comments">
+            <div class="comment">First comment</div>
+            <div class="comment">Second comment</div>
+            <div class="comment">Third comment</div>
+          </ytd-comments>
+        </div>
+        <div id="secondary">
+          <ytd-watch-next-secondary-results-renderer id="related"></ytd-watch-next-secondary-results-renderer>
+        </div>
+      </div>
+    </ytd-watch-flexy>
+  </div>
+</ytd-app>
+<script>
+  var rel = document.getElementById('related');
+  for (var i = 0; i < 12; i++) {
+    var item = document.createElement('ytd-compact-video-renderer');
+    item.innerHTML = '<div class="thumb"></div><div class="meta">Recommended video ' + (i + 1) + '<br>Channel · 1M views</div>';
+    rel.appendChild(item);
+  }
+  if (q.get('ext') === '1' || q.get('ext') === '2') {
+    var css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = '/player.css';
+    document.head.appendChild(css);
+    var js = document.createElement('script');
+    js.src = q.get('ext') === '2' ? '/tests/render/content-test.js' : '/content.js';
+    document.body.appendChild(js);
+  }
+</script>
+</body>
+</html>

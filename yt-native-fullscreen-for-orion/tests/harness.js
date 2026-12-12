@@ -121,7 +121,7 @@ function makeVideo() {
   };
 }
 
-function makeEnv({ hostname = 'www.youtube.com', video = null, playerResponse = null, selectedLang = null, fetchImpl = null, initialPrefs = null, initialResume = null, levels = [] } = {}) {
+function makeEnv({ hostname = 'www.youtube.com', pathname = '/watch', video = null, playerResponse = null, selectedLang = null, fetchImpl = null, initialPrefs = null, initialResume = null, levels = [] } = {}) {
   const listeners = {};
   const injected = [];
   const store = {};
@@ -232,9 +232,9 @@ function makeEnv({ hostname = 'www.youtube.com', video = null, playerResponse = 
     },
     location: {
       hostname,
-      pathname: '/watch',
-      search: '?v=abc123',
-      href: `https://${hostname}/watch?v=abc123`,
+      pathname,
+      search: pathname === '/watch' ? '?v=abc123' : '',
+      href: `https://${hostname}${pathname}${pathname === '/watch' ? '?v=abc123' : ''}`,
       replaced: null,
       replace(u) { this.replaced = u; },
     },
@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.40.0');
+    assert.strictEqual(mf.version, '2.41.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1682,7 +1682,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.41.0', update_link: 'https://example.com/yt-2.41.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.42.0', update_link: 'https://example.com/yt-2.42.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1696,7 +1696,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.41.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.42.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1713,7 +1713,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.40.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.41.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2300,7 +2300,7 @@ const okFetch = (env) => (u) => {
   // lands on <html> and the scoped sheet takes effect.
   {
     const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    const env = makeEnv({ pathname: '/', video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
     env.sandbox.screen = { width: 402, height: 874 };   // iPhone-class screen
     env.sandbox.window.innerWidth = 980;                // desktop-mode viewport
@@ -2374,7 +2374,7 @@ const okFetch = (env) => (u) => {
   // mobile layer is wanted.
   {
     const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    const env = makeEnv({ pathname: '/', video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
     env.sandbox.screen = { width: 402, height: 874 };
     env.sandbox.window.innerWidth = 980;
@@ -2417,7 +2417,7 @@ const okFetch = (env) => (u) => {
   // never open blank.
   {
     const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    const env = makeEnv({ pathname: '/', video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
     env.sandbox.screen = { width: 402, height: 874 };
     env.sandbox.window.innerWidth = 980;
@@ -2479,7 +2479,7 @@ const okFetch = (env) => (u) => {
   // components are no longer sweep targets at all.)
   {
     const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    const env = makeEnv({ pathname: '/', video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
     env.sandbox.screen = { width: 402, height: 874 };
     env.sandbox.window.innerWidth = 980;
@@ -2513,7 +2513,7 @@ const okFetch = (env) => (u) => {
   // where the rail stopped working on his device.)
   {
     const video = makeVideo();
-    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    const env = makeEnv({ pathname: '/', video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
     env.sandbox.fetch = okFetch(env);
     env.sandbox.screen = { width: 402, height: 874 };
     env.sandbox.window.innerWidth = 980;
@@ -2592,5 +2592,29 @@ const okFetch = (env) => (u) => {
     console.log('PASS 92 blank watch page: nudge, then one guarded reload');
   }
 
-  console.log('ALL 83 TESTS PASS');
+  // 93. v2.41: on a watch page the mobile layer is fully
+  // inert even on a phone screen — no sheet class, guide
+  // restored, sweep a no-op. The desktop video page is
+  // stock; only the player overlay is ours.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    env.sandbox.screen = { width: 402, height: 874 };
+    env.sandbox.window.innerWidth = 980;
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    assert.ok(!env.sandbox.window.__ytnfMobile.on(),
+      'sheet class OFF on a watch page despite the phone screen');
+    const doc = env.sandbox.document;
+    const guide = doc.createElement('ytd-guide-renderer');
+    guide.style.display = 'none';
+    const origQS = doc.querySelector.bind(doc);
+    doc.querySelector = (sel) => (sel === 'ytd-guide-renderer' ? guide : origQS(sel));
+    env.sandbox.window.__ytnfMobile.guidePass();
+    assert.strictEqual(guide.style.display, '', 'guide restored on watch, not hidden');
+    console.log('PASS 93 watch page: mobile layer fully inert');
+  }
+
+  console.log('ALL 84 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

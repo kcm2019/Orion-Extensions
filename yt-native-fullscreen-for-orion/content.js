@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.40.0';
+  var VERSION = '2.41.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -362,7 +362,6 @@
     // YouTube's page geometry — the app sizes its scroll
     // containers from that variable, and the rail's lazy
     // loading depends on them. The top bar stays stock.
-    MS + 'ytd-masthead #container{height:calc(56px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #search-input{font-size:calc(16px*var(--ytnf-page-scale,1))!important}' +
     MS + 'ytd-masthead #avatar-btn img{width:calc(34px*var(--ytnf-page-scale,1))!important;' +
     'height:calc(34px*var(--ytnf-page-scale,1))!important}' +
@@ -415,7 +414,14 @@
   }
   function mobileRefreshClass() {
     try {
-      var on = !!mobileStyleEl && mobileWanted();
+      // v2.41 (Kurt): the mobile sheet NEVER applies on a
+      // watch page. The regular desktop video page renders
+      // exactly as YouTube serves it — no sidebar hiding,
+      // no page-manager margin, no masthead sizing. The
+      // layer is for Home/grid pages only. (The overlay's
+      // own scaling is separate and still applies.)
+      var on = !!mobileStyleEl && mobileWanted() && !isWatchPage();
+      if (isWatchPage()) mobileGuideRestore();
       var de = document.documentElement;
       var cl = de.classList;
       if (!cl) return;
@@ -443,7 +449,7 @@
     var root = AUI.root;
     if (!root || !root.style) return;
     var on = false;
-    try { on = document.documentElement.classList.contains('ytnf-mobile'); } catch (e) {}
+    try { on = mobileWanted(); } catch (e) {}
     var k = on ? pageScale() * 0.78 : 1;
     // v2.28: inside the floating mini player the overlay was
     // scaled by the PAGE factor, so in a small window the
@@ -501,10 +507,17 @@
           }
         }
       } else {
-        root.style.width = '';
-        root.style.height = '';
-        root.style.right = '';
-        root.style.bottom = '';
+        // v2.41 root-cause fix (measured in a real browser):
+        // clearing these to '' does NOT restore the root's
+        // original right:0/bottom:0 — the scale path already
+        // overwrote them with 'auto', so '' left the root
+        // with left/top only and it collapsed to 0x0, every
+        // control bunched in the player's top-left corner.
+        // That was Kurt's iPad. Set the size explicitly.
+        root.style.width = '100%';
+        root.style.height = '100%';
+        root.style.right = 'auto';
+        root.style.bottom = 'auto';
         root.style.transform = '';
         root.style.zoom = '';
       }
@@ -517,7 +530,7 @@
       var hw2 = host2 && host2.clientWidth;
       var rw2 = 0;
       try { rw2 = root.getBoundingClientRect().width; } catch (e) {}
-      if (hw2 && rw2 && rw2 < hw2 * 0.9) {
+      if (hw2 && rw2 < hw2 * 0.9) {
         root.style.width = '100%';
         root.style.height = '100%';
         root.style.right = 'auto';
@@ -699,7 +712,7 @@
     }
   }
   function mobileShadowSweep() {
-    if (!mobileWanted()) return;
+    if (!mobileWanted() || isWatchPage()) return;
     var seen = [];
     mobileShadowScan(document, 0, seen);
   }
@@ -752,6 +765,7 @@
     return false;
   }
   function mobileGuidePass() {
+    if (isWatchPage()) { mobileGuideRestore(); return; }
     if (!mobileWanted()) return;
     var guide = null;
     try { guide = document.querySelector('ytd-guide-renderer'); } catch (e) {}
@@ -3958,7 +3972,19 @@
       var r = AUI.player.getBoundingClientRect && AUI.player.getBoundingClientRect();
       w = r ? r.width : (AUI.player.offsetWidth || 0);
     } catch (e) {}
-    var compact = w > 0 && w <= 480;
+    // v2.41 (render-matrix finding): compact chrome was
+    // designed for the miniplayer/float window, but the
+    // plain width test also triggered on a split-view
+    // watch page (480px player), hiding fullscreen/PiP/
+    // volume/settings where they fit fine. Compact now
+    // requires miniplayer/float custody, or a truly tiny
+    // player where the pills cannot sit side by side.
+    var inMini = false;
+    try {
+      inMini = !!((typeof FLOAT !== 'undefined' && FLOAT && FLOAT.active) ||
+        (AUI.player.closest && AUI.player.closest('ytd-miniplayer')));
+    } catch (e) {}
+    var compact = w > 0 && (inMini ? w <= 480 : w <= 360);
     if (compact === AUI.compact) { syncTopChrome(); return; }
     AUI.compact = compact;
     syncTopChrome();
@@ -5052,6 +5078,7 @@
   var setupForId = null; // videoId the live overlay was built for
   function setupWatch() {
     armSleepTimer();
+    try { mobileRefreshClass(); } catch (e) {}
     checkForUpdates(false);
     var vid = isWatchPage() ? currentVideoId() : null;
     // Navigating away: bank the outgoing video's position first,

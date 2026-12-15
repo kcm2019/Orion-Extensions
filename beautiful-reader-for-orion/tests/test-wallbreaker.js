@@ -18,7 +18,7 @@ ok(W.isVeil({ coverPct: 100, positioned: true, textLen: 0, hasInteractive: false
 ok(!W.isVeil({ coverPct: 100, positioned: true, textLen: 0, hasInteractive: true, bgOpaque: true }), 'interactive layer is NOT a veil');
 ok(W.PREHIDE_CSS.includes('error-report.com'), 'prehide CSS present');
 const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
-ok(mf.version === '1.21.5', 'manifest version 1.21.5');
+ok(mf.version === '1.21.4', 'manifest version 1.21.4');
 ok(mf.content_scripts[0].run_at === 'document_start' && mf.content_scripts[0].js[0] === 'wallbreaker.js', 'wallbreaker runs at document_start');
 ok(mf.content_scripts[1].js.join() === 'reader-core.js,reader.js', 'reader scripts unchanged, still document_idle');
 ok(mf.permissions.includes('webRequestBlocking'), 'webRequestBlocking permission present');
@@ -37,7 +37,7 @@ ok(W.blankVerdict({ snapText: 5000, hasBody: true, bodyChildren: 3, curText: 100
 ok(W.blankVerdict({ snapText: 5000, hasBody: true, bodyChildren: 3, curText: 100, restores: 2 }) === 'sanctuary', 'blanked after two restores -> sanctuary');
 ok(W.blankVerdict({ snapText: 5000, hasBody: false, bodyChildren: -1, curText: 0, restores: 0 }) === 'restore', 'body gone -> blanked');
 ok(W.blankVerdict({ snapText: 5000, hasBody: true, bodyChildren: 0, curText: 0, restores: 3 }) === 'sanctuary', 'empty body after restores -> sanctuary');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const parser = new (new JSDOM('').window.DOMParser)();
 const snapHtml = '<div id="ad"><p>tiny</p></div><article><h1>Saved Story</h1>' +
   '<p>' + 'The saved article text runs long enough to be the obvious main content of the snapshot page. '.repeat(8) + '</p>' +

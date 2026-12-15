@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const core = fs.readFileSync('/home/hatch/workspace/orion-beautiful-reader/reader-core.js', 'utf8');
 let fail = 0;
 const chk = (n, ok) => { console.log((ok ? 'PASS' : 'FAIL') + ' ' + n); if (!ok) fail++; };

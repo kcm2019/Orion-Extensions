@@ -3,7 +3,7 @@
 // dismiss behave, manual check reports current / error
 // honestly. Not shipped.
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const dir = '/home/hatch/workspace/orion-beautiful-reader/';
 const core = fs.readFileSync(dir + 'reader-core.js', 'utf8');
 const upd = fs.readFileSync(dir + 'update-check.js', 'utf8');

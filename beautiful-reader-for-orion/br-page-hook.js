@@ -156,7 +156,8 @@
       window.__brKilled = true;
       try {
         var id = window.setTimeout(function () {}, 0);
-        while (id > 0) { window.clearTimeout(id); window.clearInterval(id); id--; }
+        var minId = Math.max(0, id - 5000);
+        while (id > minId) { window.clearTimeout(id); window.clearInterval(id); id--; }
       } catch (err) {}
       try { window.stop(); } catch (err) {}
       try { window.setTimeout = function () { return 0; }; } catch (err) {}

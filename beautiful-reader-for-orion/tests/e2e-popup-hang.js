@@ -4,7 +4,7 @@
 // caps the wait and falls back, so init completes and the
 // menu renders with defaults instead of sitting blank.
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const core = fs.readFileSync(__dirname + '/../reader-core.js', 'utf8');
 const popupHtml = fs.readFileSync(__dirname + '/../popup.html', 'utf8').replace(/<script[^>]*><\/script>/g, '');
 const popupJs = fs.readFileSync(__dirname + '/../popup.js', 'utf8');

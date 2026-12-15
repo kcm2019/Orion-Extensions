@@ -165,15 +165,34 @@
       resolve(null);
     });
   }
-  storageGet(SETTINGS_KEY).then(function (s) {
-    if (s && s.wallBreaker === false) {
-      enabled = false;
+  function syncWallBreakerSetting() {
+    storageGet(SETTINGS_KEY).then(function (s) {
+      var next = !(s && s.wallBreaker === false);
+      if (next === enabled) {
+        if (!enabled) applyPrehide();
+        return;
+      }
+      enabled = next;
       applyPrehide();
-      log('wall', 'Wall Breaker disabled in settings — standing down');
-    } else {
-      log('wall', 'Wall Breaker active on ' + location.hostname);
+      if (!enabled) {
+        log('wall', 'Focus Guard disabled in settings — standing down');
+        if (wallObserver) { try { wallObserver.disconnect(); } catch (e) {} wallObserver = null; }
+      } else {
+        log('wall', 'Focus Guard active on ' + location.hostname);
+        armSweeps();
+        wallScan();
+      }
+    });
+  }
+  syncWallBreakerSetting();
+  try {
+    var wbRt = (global.browser && browser.runtime) || (global.chrome && chrome.runtime);
+    if (wbRt && wbRt.onMessage) {
+      wbRt.onMessage.addListener(function (msg) {
+        if (msg && msg.type === 'br:settingsChanged') syncWallBreakerSetting();
+      });
     }
-  });
+  } catch (e) {}
 
   /* Page-world dialog hook. */
   window.addEventListener('message', function (e) {
@@ -216,7 +235,16 @@
     } catch (e) {}
   }
   function hasOtherOverlay(except) {
-    return false; // the broken wall was the overlay; keep it simple
+    try {
+      var els = document.body ? document.body.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"]') : [];
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el === except || isBrOwned(el) || (el.getAttribute && el.getAttribute('data-br-wall'))) continue;
+        var cs = getComputedStyle(el);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden') return true;
+      }
+    } catch (e) {}
+    return false;
   }
   function wallRootFor(el) {
     var node = el;
@@ -330,7 +358,7 @@
       var t = (document.body.innerText || '').length;
       if (t > 800 && document.body.innerHTML.length < 4000000) {
         if (!pageSnapshot || t > pageSnapshot.textLen * 1.2) {
-          pageSnapshot = { html: document.body.innerHTML, textLen: t };
+          pageSnapshot = { node: document.body.cloneNode(true), textLen: t };
           log('blank', 'article snapshot taken (' + t + ' chars)');
         }
       }
@@ -342,7 +370,15 @@
     persistRestores();
     try {
       if (!document.body) document.documentElement.appendChild(document.createElement('body'));
-      document.body.innerHTML = pageSnapshot.html;
+      var snap = pageSnapshot.node.cloneNode(true);
+      var kids = [];
+      while (snap.firstChild) kids.push(snap.removeChild(snap.firstChild));
+      if (typeof document.body.replaceChildren === 'function') {
+        document.body.replaceChildren.apply(document.body, kids);
+      } else {
+        while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
+        kids.forEach(function (k) { document.body.appendChild(k); });
+      }
       log('blank', 'PAGE WAS BLANKED — article restored from snapshot (restore #' + blankRestores + ')');
       scheduleWallScan(300);
     } catch (e) { log('blank', 'restore failed: ' + e.message); }
@@ -404,9 +440,9 @@
     log('blank', 'SANCTUARY requested — page stayed blank after ' + blankRestores + ' restores; the reader takes the article from here');
   }
   var watchdogTicks = 0;
-  setInterval(function () {
+  var watchdogTimer = setInterval(function () {
     watchdogTicks++;
-    if (watchdogTicks > 160 || !enabled) return;
+    if (watchdogTicks > 160 || !enabled) { clearInterval(watchdogTimer); return; }
     if (readerOpen()) return;
     // Blank handling runs whenever a snapshot exists (v1.8:
     // the hostile gate left v1.7 with nothing to restore on
@@ -426,17 +462,29 @@
   }, 750);
 
   /* Sweeps + observer. */
+  var wallObserver = null, sweepsArmed = false;
   function armSweeps() {
-    [400, 1200, 2500, 5000, 9000, 15000, 25000, 40000].forEach(function (t) {
-      setTimeout(wallScan, t);
-    });
+    if (!enabled) return;
+    if (!sweepsArmed) {
+      sweepsArmed = true;
+      [400, 1200, 2500, 5000, 9000, 15000, 25000, 40000].forEach(function (t) {
+        setTimeout(wallScan, t);
+      });
+    }
+    if (wallObserver) return;
     try {
       var obsTimer = null;
-      var observer = new MutationObserver(function () {
+      wallObserver = new MutationObserver(function () {
+        if (!enabled || wallKills >= WALL_KILL_CAP) {
+          try { wallObserver.disconnect(); } catch (e) {}
+          wallObserver = null;
+          return;
+        }
+        if (readerOpen()) return;
         clearTimeout(obsTimer);
         obsTimer = setTimeout(function () { scheduleWallScan(400); }, 350);
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      wallObserver.observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) {}
   }
   if (document.body) armSweeps();

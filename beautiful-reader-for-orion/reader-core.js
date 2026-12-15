@@ -51,6 +51,7 @@
     hideCitations: false, // v1.20.0: hide in-text citation chips ([12]) for clean reading; the reference list stays
     autoAll: false, // v1.18.5: auto-open the reader on ANY site with a detected article (popup toggle)
     socialBlock: true, // v1.21.0: social media sites are excluded by default — no pill, no auto-open there (popup toggle, ON by default)
+    shoppingBlock: true, // skip shopping/product pages for auto-open and pill
     pillPos: null // {side:'left'|'right', top:number}
   };
 
@@ -65,6 +66,27 @@
   // youtube.com also covers m.youtube.com.
   var SOCIAL_HOSTS = ['youtube.com', 'twitter.com', 'x.com', 'reddit.com', 'instagram.com', 'facebook.com', 'tiktok.com', 'threads.net', 'linkedin.com', 'snapchat.com', 'pinterest.com', 'twitch.tv', 'bsky.app'];
 
+
+  var SHOPPING_HOSTS = [
+    'amazon.com', 'amazon.co.uk', 'amazon.ca', 'amazon.de', 'amazon.fr', 'amazon.co.jp', 'amazon.in', 'amazon.com.au',
+    'ebay.com', 'walmart.com', 'target.com', 'bestbuy.com', 'costco.com', 'homedepot.com', 'lowes.com',
+    'etsy.com', 'aliexpress.com', 'temu.com', 'shein.com', 'wayfair.com', 'newegg.com', 'bhphotovideo.com',
+    'ikea.com', 'macys.com', 'nordstrom.com', 'chewy.com', 'shopify.com', 'instacart.com'
+  ];
+  function isShoppingHost(host) {
+    if (!host) return false;
+    var h = String(host).toLowerCase().replace(/^www\./, '');
+    for (var i = 0; i < SHOPPING_HOSTS.length; i++) {
+      var e = SHOPPING_HOSTS[i];
+      if (h === e || h.slice(-(e.length + 1)) === '.' + e) return true;
+    }
+    return false;
+  }
+  function isShoppingPath(pathname) {
+    var p = String(pathname || '');
+    return /\/(dp|gp\/product|cart|checkout|basket|bag)(\/|$)/i.test(p);
+  }
+
   function isSocialHost(host) {
     if (!host) return false;
     for (var i = 0; i < SOCIAL_HOSTS.length; i++) {
@@ -72,6 +94,54 @@
       if (host === e || host.slice(-(e.length + 1)) === '.' + e) return true;
     }
     return false;
+  }
+
+  var ACCESS_HELPER_HOST = 'freedium-mirror.cfd';
+  var ACCESS_HELPER_BASE = 'https://freedium-mirror.cfd/';
+  var ACCESS_HELPER_SITES = [
+    'nytimes.com',
+    'washingtonpost.com',
+    'bloomberg.com',
+    'reuters.com',
+    'economist.com',
+    'ft.com',
+    'theathletic.com',
+    'quora.com',
+    'towardsdatascience.com',
+    'medium.com',
+    'betterprogramming.pub',
+    'levelup.gitconnected.com',
+    'javascript.plainenglish.io',
+    'uxdesign.cc',
+    'hackernoon.com',
+    'itnext.io',
+    'infosecwriteups.com'
+  ];
+
+  function isAccessHelperSite(host) {
+    if (!host) return false;
+    var h = String(host).toLowerCase().replace(/^www\./, '');
+    if (h === ACCESS_HELPER_HOST) return false;
+    for (var i = 0; i < ACCESS_HELPER_SITES.length; i++) {
+      var e = ACCESS_HELPER_SITES[i];
+      if (h === e || h.slice(-(e.length + 1)) === '.' + e) return true;
+    }
+    return false;
+  }
+
+  function buildAccessHelperUrl(articleUrl) {
+    var clean = sanitizeUrl(articleUrl);
+    if (!clean) return '';
+    return ACCESS_HELPER_BASE + clean;
+  }
+
+  var PERISCOPE_HELPER_HOST = 'periscope.corsfix.com';
+  var PERISCOPE_HELPER_BASE = 'https://periscope.corsfix.com/?';
+
+  function buildPeriscopeHelperUrl(articleUrl) {
+    var clean = sanitizeUrl(articleUrl);
+    if (!clean) return '';
+    return PERISCOPE_HELPER_BASE + clean;
   }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -720,6 +790,233 @@
     return /^\/(index|home)?(\.html?|\.php)?\/?$/i.test(p);
   }
 
+  function isNonArticlePath(pathname) {
+    var p = String(pathname || '/');
+    if (isHomepagePath(p)) return true;
+    var clean = p.replace(/\/+$/, '');
+    if (/^\/(sections?|topics?|tags?|tagged|categor(y|ies)|authors?|by|profile|people|search|archives?|live|videos?|podcasts?|newsletters?|subscribe|subscription|login|signin|sign-in|account|settings|about|contact|help|privacy|terms|collections?|hubs?)(\/|$)/i.test(clean)) {
+      return true;
+    }
+    var segs = clean.split('/').filter(Boolean);
+    if (segs.length === 1) {
+      // Single-segment paths without a multi-word slug or hex ID are section/topic hubs (e.g. /style, /world, /markets)
+      var s = segs[0];
+      if (!/[0-9a-f]{8,}$/i.test(s) && (s.split('-').length < 3)) return true;
+    }
+    if (segs.length === 2 && !/\d{4}/.test(clean) && !/[0-9a-f]{8,}$/i.test(segs[1]) && segs[1].split('-').length < 3) {
+      // Two-segment short paths like /world/europe or /politics/elections are topic hubs
+      return true;
+    }
+    return false;
+  }
+
+  function looksLikeArticleUrl(url) {
+    try {
+      var u = new URL(url);
+      if (isNonArticlePath(u.pathname)) return false;
+      var p = u.pathname;
+      if (/\/\d{4}\/\d{2}(\/\d{2})?\//.test(p)) return true;
+      if (/\/\d{4}-\d{2}-\d{2}[\/-]/.test(p)) return true;
+      if (/\/(articles?|story|stories|p)\//i.test(p)) return true;
+      var last = p.replace(/\/+$/, '').split('/').pop() || '';
+      if (/[0-9a-f]{8,}$/i.test(last)) return true;
+      if (last.split('-').length >= 4) return true;
+      return false;
+    } catch (e) { return false; }
+  }
+
+
+  // ---------- EPUB 3 export (pure JS STORE ZIP, zero dependencies) ----------
+  var CRC_TABLE = null;
+  function crc32(bytes) {
+    if (!CRC_TABLE) {
+      CRC_TABLE = new Uint32Array(256);
+      for (var i = 0; i < 256; i++) {
+        var c = i;
+        for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        CRC_TABLE[i] = c >>> 0;
+      }
+    }
+    var crc = 0xFFFFFFFF;
+    for (var j = 0; j < bytes.length; j++) crc = CRC_TABLE[(crc ^ bytes[j]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  function utf8Bytes(str) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(String(str || ''));
+    var s = unescape(encodeURIComponent(String(str || '')));
+    var out = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+  function buildStoreZip(entries) {
+    var localParts = [], centralParts = [], offset = 0;
+    entries.forEach(function (ent) {
+      var nameB = utf8Bytes(ent.name);
+      var dataB = typeof ent.data === 'string' ? utf8Bytes(ent.data) : ent.data;
+      var crc = crc32(dataB);
+      var lh = new Uint8Array(30 + nameB.length);
+      var lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0x5421, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, dataB.length, true);
+      lv.setUint32(22, dataB.length, true);
+      lv.setUint16(26, nameB.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameB, 30);
+      localParts.push(lh, dataB);
+
+      var ch = new Uint8Array(46 + nameB.length);
+      var cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0x5421, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataB.length, true);
+      cv.setUint32(24, dataB.length, true);
+      cv.setUint16(28, nameB.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameB, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + dataB.length;
+    });
+    var centralSize = centralParts.reduce(function (a, b) { return a + b.length; }, 0);
+    var eocd = new Uint8Array(22);
+    var ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+
+    var total = offset + centralSize + eocd.length;
+    var out = new Uint8Array(total), pos = 0;
+    localParts.forEach(function (p) { out.set(p, pos); pos += p.length; });
+    centralParts.forEach(function (p) { out.set(p, pos); pos += p.length; });
+    out.set(eocd, pos);
+    return out;
+  }
+  function xhtmlSafeInline(html, fallbackText) {
+    if (!html) return escapeHtml(fallbackText || '');
+    return String(html).replace(/<br\s*\/?>/gi, '<br/>').replace(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi, '&amp;');
+  }
+  function buildEpubBytes(article, embeddedImages) {
+    article = article || {};
+    embeddedImages = embeddedImages || {};
+    var title = article.title || 'Untitled';
+    var uid = 'urn:uuid:br-' + slugify(title) + '-' + Date.now();
+    var imgManifest = [], imgEntries = [], imgMap = {}, imgCounter = 0;
+    function resolveImgSrc(src) {
+      if (!src) return '';
+      if (imgMap[src]) return imgMap[src];
+      var emb = embeddedImages[src];
+      if (emb && emb.bytes && emb.bytes.length) {
+        imgCounter++;
+        var ext = emb.ext || 'jpg';
+        var mime = emb.mime || 'image/jpeg';
+        var relPath = 'images/img-' + imgCounter + '.' + ext;
+        imgMap[src] = relPath;
+        imgManifest.push('<item id="img-' + imgCounter + '" href="' + relPath + '" media-type="' + escapeHtml(mime) + '"/>');
+        imgEntries.push({ name: 'OEBPS/' + relPath, data: emb.bytes });
+        return relPath;
+      }
+      return src;
+    }
+    var bodyParts = [];
+    if (article.site) bodyParts.push('<p class="kicker">' + escapeHtml(article.site) + '</p>');
+    bodyParts.push('<h1>' + escapeHtml(title) + '</h1>');
+    if (article.subtitle) bodyParts.push('<p class="sub">' + escapeHtml(article.subtitle) + '</p>');
+    var metaBits = [];
+    if (article.byline) metaBits.push(escapeHtml(article.byline));
+    if (article.date) metaBits.push(escapeHtml(article.date));
+    if (article.url) metaBits.push(escapeHtml(article.url));
+    if (metaBits.length) bodyParts.push('<p class="meta">' + metaBits.join(' · ') + '</p>');
+    var heroId = imageIdentity(article.hero);
+    var heroInBlocks = !!heroId && (article.blocks || []).some(function (b) { return b.type === 'image' && imageIdentity(b.src) === heroId; });
+    if (article.hero && !heroInBlocks) bodyParts.push('<figure><img src="' + escapeHtml(resolveImgSrc(article.hero)) + '" alt=""/></figure>');
+    (article.blocks || []).forEach(function (b) {
+      if (!b) return;
+      if (b.type === 'heading') {
+        var lvl = Math.min(6, Math.max(2, b.level || 2));
+        bodyParts.push('<h' + lvl + '>' + xhtmlSafeInline(b.html, b.text) + '</h' + lvl + '>');
+      } else if (b.type === 'paragraph') {
+        bodyParts.push('<p>' + xhtmlSafeInline(b.html, b.text) + '</p>');
+      } else if (b.type === 'quote') {
+        bodyParts.push('<blockquote>' + xhtmlSafeInline(b.html, b.text) + '</blockquote>');
+      } else if (b.type === 'image' && b.src) {
+        bodyParts.push('<figure><img src="' + escapeHtml(resolveImgSrc(b.src)) + '" alt="' + escapeHtml(b.caption || '') + '"/>' +
+          (b.caption ? '<figcaption>' + escapeHtml(b.caption) + '</figcaption>' : '') + '</figure>');
+      } else if (b.type === 'list') {
+        bodyParts.push(b.ordered ? '<ol>' : '<ul>');
+        (b.items || []).forEach(function (it, idx) {
+          var ih = b.itemsHtml && b.itemsHtml[idx];
+          bodyParts.push('<li>' + xhtmlSafeInline(ih, it) + '</li>');
+        });
+        bodyParts.push(b.ordered ? '</ol>' : '</ul>');
+      } else if (b.type === 'code') {
+        bodyParts.push('<pre>' + escapeHtml(b.text) + '</pre>');
+      } else if (b.type === 'math' && b.html) {
+        bodyParts.push('<div class="math">' + b.html + '</div>');
+      } else if (b.type === 'table') {
+        bodyParts.push('<table>');
+        (b.rows || []).forEach(function (row, ri) {
+          var tg = ri === 0 ? 'th' : 'td';
+          bodyParts.push('<tr>' + row.map(function (c) { return '<' + tg + '>' + escapeHtml(c) + '</' + tg + '>'; }).join('') + '</tr>');
+        });
+        bodyParts.push('</table>');
+      } else if (b.type === 'hr' || b.type === 'pagebreak') {
+        bodyParts.push('<hr/>');
+      }
+    });
+    var chapterXhtml = '<?xml version="1.0" encoding="utf-8"?>\n' +
+      '<!DOCTYPE html>\n' +
+      '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">\n<head><meta charset="utf-8"/><title>' + escapeHtml(title) + '</title>' +
+      '<style>body{font-family:Georgia,serif;line-height:1.6;margin:1.2em}h1{line-height:1.2;margin-bottom:.3em}.kicker{font-size:.8em;text-transform:uppercase;letter-spacing:.08em;color:#0A84FF}.sub{font-style:italic;color:#555}.meta{font-size:.85em;color:#666;margin-bottom:1.5em}blockquote{border-left:3px solid #0A84FF;padding-left:1em;color:#444;font-style:italic}pre{background:#f2f2f7;padding:.8em;white-space:pre-wrap;font-family:monospace;font-size:.85em}img{max-width:100%;height:auto}figcaption{font-size:.85em;color:#666;text-align:center}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:5px 7px;text-align:left}</style></head>\n' +
+      '<body>\n' + bodyParts.join('\n') + '\n</body></html>';
+    var navXhtml = '<?xml version="1.0" encoding="utf-8"?>\n' +
+      '<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><meta charset="utf-8"/><title>Contents</title></head><body>' +
+      '<nav epub:type="toc" id="toc"><h1>Contents</h1><ol><li><a href="chapter.xhtml">' + escapeHtml(title) + '</a></li></ol></nav></body></html>';
+    var opf = '<?xml version="1.0" encoding="utf-8"?>\n' +
+      '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">\n' +
+      '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">' +
+      '<dc:identifier id="uid">' + escapeHtml(uid) + '</dc:identifier>' +
+      '<dc:title>' + escapeHtml(title) + '</dc:title>' +
+      '<dc:creator>' + escapeHtml(article.byline || article.site || 'Beautiful Reader') + '</dc:creator>' +
+      '<dc:language>en</dc:language>' +
+      '<meta property="dcterms:modified">' + new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') + '</meta>' +
+      '</metadata>\n' +
+      '<manifest>' +
+      '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>' +
+      '<item id="chap" href="chapter.xhtml" media-type="application/xhtml+xml"/>' +
+      imgManifest.join('') +
+      '</manifest>\n' +
+      '<spine><itemref idref="chap"/></spine>\n</package>';
+    var container = '<?xml version="1.0" encoding="utf-8"?>\n' +
+      '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">' +
+      '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
+    return buildStoreZip([
+      { name: 'mimetype', data: 'application/epub+zip' },
+      { name: 'META-INF/container.xml', data: container },
+      { name: 'OEBPS/content.opf', data: opf },
+      { name: 'OEBPS/nav.xhtml', data: navXhtml },
+      { name: 'OEBPS/chapter.xhtml', data: chapterXhtml }
+    ].concat(imgEntries));
+  }
+
   // Image viewer math.
   function clampScale(v) {
     if (!isFinite(v) || v < 1) return 1;
@@ -751,12 +1048,24 @@
     slugify: slugify,
     escapeHtml: escapeHtml,
     printHtml: printHtml,
+    buildEpubBytes: buildEpubBytes,
     isBareUrl: isBareUrl,
     imageIdentity: imageIdentity,
     looksLikeFilename: looksLikeFilename,
     isUiJunk: isUiJunk,
     SOCIAL_HOSTS: SOCIAL_HOSTS,
     isSocialHost: isSocialHost,
+    SHOPPING_HOSTS: SHOPPING_HOSTS,
+    isShoppingHost: isShoppingHost,
+    isShoppingPath: isShoppingPath,
+    ACCESS_HELPER_HOST: ACCESS_HELPER_HOST,
+    ACCESS_HELPER_BASE: ACCESS_HELPER_BASE,
+    ACCESS_HELPER_SITES: ACCESS_HELPER_SITES,
+    isAccessHelperSite: isAccessHelperSite,
+    buildAccessHelperUrl: buildAccessHelperUrl,
+    PERISCOPE_HELPER_HOST: PERISCOPE_HELPER_HOST,
+    PERISCOPE_HELPER_BASE: PERISCOPE_HELPER_BASE,
+    buildPeriscopeHelperUrl: buildPeriscopeHelperUrl,
     isTickerLine: isTickerLine,
     isNavLabel: isNavLabel,
     splitCaptionCredit: splitCaptionCredit,
@@ -766,6 +1075,8 @@
     isLegalBoilerplate: isLegalBoilerplate,
     splitArticleBody: splitArticleBody,
     isHomepagePath: isHomepagePath,
+    isNonArticlePath: isNonArticlePath,
+    looksLikeArticleUrl: looksLikeArticleUrl,
     isBylineFragment: isBylineFragment,
     stripLeadingByline: stripLeadingByline,
     pickSubtitle: pickSubtitle,

@@ -1,7 +1,7 @@
 // WSJ-structure fixture: SEO title in meta, real H1 + H2 dek in the body,
 // byline fragments as their own paragraphs, a <video> hero, an icon img.
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 
 const DEK = 'The early OpenAI investor explains his qualms with America’s tax system, the reason Silicon Valley tilted toward Trump and how AI will change our economy';
 const H1 = 'Tech Billionaire Vinod Khosla Wants to Pay More Taxes. He Explained to Us Why.';

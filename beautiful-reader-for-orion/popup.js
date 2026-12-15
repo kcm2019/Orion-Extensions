@@ -203,6 +203,7 @@
     var s = P.settings;
     el('all-toggle').checked = !!s.autoAll;
     el('social-toggle').checked = s.socialBlock !== false;
+    if (el('shopping-toggle')) el('shopping-toggle').checked = s.shoppingBlock !== false;
     el('set-follow').checked = !!s.followSystem;
     el('set-wallbreaker').checked = s.wallBreaker !== false;
     var themePairs = Object.keys(C.THEMES).map(function (k) { return [k, C.THEMES[k].label]; });
@@ -212,7 +213,7 @@
     var fontPairs = Object.keys(C.FONTS).map(function (k) { return [k, C.FONTS[k].label]; });
     fillSelect(el('set-font'), fontPairs, s.font);
     el('size-val').textContent = s.fontSize + ' pt';
-    fillSelect(el('set-lh'), [['1.5', 'Compact'], ['1.65', 'Normal'], ['1.85', 'Relaxed']], String(s.lineHeight));
+    fillSelect(el('set-lh'), [['1.45', 'Tight'], ['1.65', 'Cozy'], ['1.85', 'Airy']], String(s.lineHeight));
     fillSelect(el('set-width'), [['narrow', 'Narrow'], ['standard', 'Standard'], ['wide', 'Wide']], s.width);
     fillSelect(el('set-bar'), [['bottom', 'Bottom of screen'], ['top', 'Top of screen']], s.barPos);
     el('set-dropcap').checked = !!s.dropCap;
@@ -231,6 +232,7 @@
     });
     el('all-toggle').addEventListener('change', function (ev) { setSetting('autoAll', ev.target.checked); });
     el('social-toggle').addEventListener('change', function (ev) { setSetting('socialBlock', ev.target.checked); renderBlocked(); });
+    if (el('shopping-toggle')) el('shopping-toggle').addEventListener('change', function (ev) { setSetting('shoppingBlock', ev.target.checked); });
     el('list-head').addEventListener('click', function () {
       P.ui.listCollapsed = !(P.ui && P.ui.listCollapsed);
       storageSet(K.ui, P.ui);
@@ -255,11 +257,116 @@
     el('set-width').addEventListener('change', function (ev) { setSetting('width', ev.target.value); });
     el('set-bar').addEventListener('change', function (ev) { setSetting('barPos', ev.target.value); });
     el('set-dropcap').addEventListener('change', function (ev) { setSetting('dropCap', ev.target.checked); });
+    if (el('saved-filter')) el('saved-filter').addEventListener('input', renderSaved);
+    if (el('history-filter')) el('history-filter').addEventListener('input', renderHistory);
+    if (window.BRUpdate) {
+      var updStatus = el('upd-status'), updCheck = el('upd-check-btn'), updGet = el('upd-get-btn');
+      var latestLink = '';
+      var showUpdRes = function (res, isManual) {
+        if (!updStatus) return;
+        if (res && res.state === 'update' && res.version) {
+          latestLink = res.update_link || '';
+          updStatus.textContent = 'Update available: v' + res.version;
+          if (updGet) updGet.hidden = !latestLink;
+        } else if (res && res.state === 'error') {
+          if (isManual) updStatus.textContent = 'Update check failed (' + (res.error || 'offline') + ').';
+        } else {
+          if (isManual) updStatus.textContent = 'Up to date (v' + window.BRUpdate.currentVersion() + ').';
+          if (updGet) updGet.hidden = true;
+        }
+      };
+      if (updStatus) updStatus.textContent = 'Version ' + window.BRUpdate.currentVersion();
+      window.BRUpdate.checkNow(false).then(function (r) { showUpdRes(r, false); });
+      if (updCheck) updCheck.addEventListener('click', function () {
+        if (updStatus) updStatus.textContent = 'Checking…';
+        window.BRUpdate.checkNow(true).then(function (r) { showUpdRes(r, true); });
+      });
+      if (updGet) updGet.addEventListener('click', function () {
+        if (latestLink) window.BRUpdate.openUpdate(latestLink);
+      });
+    }
+    if (el('backup-export')) el('backup-export').addEventListener('click', exportBackup);
+    if (el('backup-import-btn') && el('backup-file')) {
+      el('backup-import-btn').addEventListener('click', function () { el('backup-file').click(); });
+      el('backup-file').addEventListener('change', function (ev) {
+        var f = ev.target.files && ev.target.files[0];
+        if (f) importBackupFile(f);
+        ev.target.value = '';
+      });
+    }
   }
 
+  var BACKUP_KEYS = ['br.settings.v1', 'br.perSite.v1', 'br.autoSites.v1', 'br.blocklist.v1', 'br.library.v1', 'br.highlights.v1', 'br.progress.v1', 'br.history.v1'];
+  function exportBackup() {
+    Promise.all(BACKUP_KEYS.map(function (k) { return storageGet(k, null); })).then(function (vals) {
+      var data = {};
+      BACKUP_KEYS.forEach(function (k, i) { if (vals[i] !== null && vals[i] !== undefined) data[k] = vals[i]; });
+      var payload = JSON.stringify({ app: 'BeautifulReader', version: '1.21.0', exportedAt: new Date().toISOString(), data: data }, null, 2);
+      var blob = new Blob([payload], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'beautiful-reader-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+      if (el('backup-status')) el('backup-status').textContent = 'Backup exported (' + Object.keys(data).length + ' sections).';
+    });
+  }
+  function importBackupFile(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      try {
+        var parsed = JSON.parse(String(fr.result || ''));
+        var data = (parsed && parsed.data && typeof parsed.data === 'object') ? parsed.data : parsed;
+        if (!data || typeof data !== 'object') throw new Error('invalid');
+        var count = 0;
+        BACKUP_KEYS.forEach(function (k) {
+          if (data[k] !== undefined) { storageSet(k, data[k]); count++; }
+        });
+        if (!count) throw new Error('empty');
+        if (data[K.settings]) P.settings = Object.assign({}, C.DEFAULT_SETTINGS, data[K.settings]);
+        if (Array.isArray(data[K.autoSites])) P.autoSites = data[K.autoSites];
+        if (Array.isArray(data[K.blocklist])) P.blocklist = data[K.blocklist];
+        if (Array.isArray(data[K.library])) P.library = data[K.library];
+        if (Array.isArray(data[K.history])) P.history = data[K.history];
+        renderListSection(); renderSites(); renderBlocked(); renderDefaults(); renderSaved(); renderHistory();
+        notifyTab();
+        if (el('backup-status')) el('backup-status').textContent = 'Backup restored (' + count + ' sections).';
+      } catch (e) {
+        if (el('backup-status')) el('backup-status').textContent = 'Restore failed — invalid backup JSON file.';
+      }
+    };
+    fr.readAsText(file);
+  }
+
+  function postToParent(msg) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ __br_popup_cmd: msg }, '*');
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
   function sendToTabWithReply(msg) {
     return new Promise(function (resolve) {
-      if (P.tabId == null) { resolve(null); return; }
+      if (P.tabId == null) {
+        if (window.parent && window.parent !== window) {
+          var done = false;
+          var onMsg = function (ev) {
+            if (!ev || !ev.data || ev.data.__br_popup_reply !== msg.type) return;
+            done = true;
+            window.removeEventListener('message', onMsg);
+            resolve(ev.data.payload || null);
+          };
+          window.addEventListener('message', onMsg);
+          postToParent(msg);
+          setTimeout(function () { if (!done) { window.removeEventListener('message', onMsg); resolve(null); } }, 600);
+          return;
+        }
+        resolve(null);
+        return;
+      }
       try {
         if (window.browser && browser.tabs && browser.tabs.sendMessage) {
           var p = browser.tabs.sendMessage(P.tabId, msg);
@@ -279,13 +386,14 @@
   // — turning it on still tries to open the reader.
   function queryReaderState() {
     var tgl = el('reader-toggle');
-    if (P.tabId == null) { tgl.disabled = true; return; }
+    var inFrame = (window.parent && window.parent !== window);
+    if (P.tabId == null && !inFrame) { tgl.disabled = true; return; }
     sendToTabWithReply({ type: 'br:getReaderState' }).then(function (st) {
       if (st && typeof st.open === 'boolean') tgl.checked = st.open;
     });
   }
   function sendToTab(msg) {
-    if (P.tabId == null) return;
+    if (P.tabId == null) { postToParent(msg); return; }
     try {
       if (window.browser && browser.tabs && browser.tabs.sendMessage) {
         var p = browser.tabs.sendMessage(P.tabId, msg);
@@ -343,14 +451,18 @@
   function renderSaved() {
     var list = el('saved-list');
     list.innerHTML = '';
-    if (!P.library.length) {
+    var q = (el('saved-filter') && el('saved-filter').value || '').trim().toLowerCase();
+    var items = !q ? P.library : P.library.filter(function (item) {
+      return ((item.title || '') + ' ' + (item.site || '') + ' ' + (item.url || '')).toLowerCase().indexOf(q) >= 0;
+    });
+    if (!items.length) {
       var d = document.createElement('div');
       d.className = 'empty';
-      d.textContent = 'Nothing saved yet. Open an article in the reader and tap Save.';
+      d.textContent = P.library.length ? 'No saved articles match your filter.' : 'Nothing saved yet. Open an article in the reader and tap Save.';
       list.appendChild(d);
       return;
     }
-    P.library.forEach(function (item) {
+    items.forEach(function (item) {
       var meta = (item.site || '') + (item.savedAt ? ' · Saved ' + fmtDate(item.savedAt) : '');
       var r = artRow(item.title, meta, function () {
         sendToTab({ type: 'br:openSaved', url: item.url });
@@ -369,14 +481,18 @@
   function renderHistory() {
     var list = el('history-list');
     list.innerHTML = '';
-    if (!P.history.length) {
+    var q = (el('history-filter') && el('history-filter').value || '').trim().toLowerCase();
+    var items = !q ? P.history : P.history.filter(function (h) {
+      return ((h.title || '') + ' ' + (h.site || '') + ' ' + (h.url || '')).toLowerCase().indexOf(q) >= 0;
+    });
+    if (!items.length) {
       var d = document.createElement('div');
       d.className = 'empty';
-      d.textContent = 'Nothing here yet. Articles you open in the reader will show up.';
+      d.textContent = P.history.length ? 'No history entries match your filter.' : 'Nothing here yet. Articles you open in the reader will show up.';
       list.appendChild(d);
       return;
     }
-    P.history.forEach(function (h) {
+    items.forEach(function (h) {
       var meta = (h.site || '') + ' · ' + relTime(h.ts);
       var r = artRow(h.title, meta, function () {
         if (h.url === P.tabUrl) { sendToTab({ type: 'br:openReader' }); }

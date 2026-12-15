@@ -3,7 +3,7 @@
 // re-append for DOM order, hide+show to re-stack in the top
 // layer. With nothing over it, it must do nothing at all.
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const core = fs.readFileSync(__dirname + '/../reader-core.js', 'utf8');
 let _r = fs.readFileSync(__dirname + '/../reader.js', 'utf8');
 const _i = _r.lastIndexOf('})();');

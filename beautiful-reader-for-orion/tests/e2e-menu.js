@@ -1,5 +1,5 @@
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const wsj = fs.readFileSync('/tmp/brtest/e2e-wsj.js', 'utf8');
 const _pre = wsj.split('let _r')[0]; const html = new Function(_pre.slice(_pre.indexOf('const DEK')) + '; return html;')();
 let _r = fs.readFileSync('/home/hatch/workspace/orion-beautiful-reader/reader.js', 'utf8');

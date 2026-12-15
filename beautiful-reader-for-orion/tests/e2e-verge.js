@@ -1,6 +1,6 @@
 // End-to-end extraction test: real Verge HTML + real extension scripts in jsdom.
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 
 const html = fs.readFileSync('/tmp/verge.html', 'utf8');
 const core = fs.readFileSync('/home/hatch/workspace/orion-beautiful-reader/reader-core.js', 'utf8');

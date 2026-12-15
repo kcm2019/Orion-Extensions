@@ -13,7 +13,7 @@
 //   tab, else this tab) instead of relying on target=_blank
 //   activation inside the popover, which Orion swallows.
 const fs = require('fs');
-const { JSDOM } = require('/tmp/brtest/node_modules/jsdom');
+const { JSDOM } = (() => { try { return require('jsdom'); } catch (e) { return require('/tmp/brtest/node_modules/jsdom'); } })();
 const core = fs.readFileSync(__dirname + '/../reader-core.js', 'utf8');
 let _r = fs.readFileSync(__dirname + '/../reader.js', 'utf8');
 const _i = _r.lastIndexOf('})();');

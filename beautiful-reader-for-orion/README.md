@@ -1,37 +1,58 @@
-# Beautiful Reader for Orion — v1.21.5
+# Beautiful Reader for Orion — v1.21.0
 
-## What's new in v1.21.5
+## What's new in v1.21.0
 
-The site prompt, reworked per Kurt's spec. The old
-block-only prompt ("Don't want to use reader on
-this site? [Block site]") is replaced with
-"Want to use reader always on this site?" and two
-answers: Always use (the host joins the Always
-Open list, so the reader auto-opens there from now
-on) and Block site (the host joins the global
-blocklist and the reader closes — same effect as
-the Aa menu's Never Open Reader on This Site).
-Appearance rules are unchanged: the prompt shows
-when the reader opens on a site that is on neither
-list, once per page load, and never for library
-articles, blocked hosts, or social-excluded hosts.
-Dismissing it with the x changes neither list.
+Automatic access helper integration for 9 supported sites:
+NY Times (`nytimes.com`), Washington Post (`washingtonpost.com`),
+Bloomberg (`bloomberg.com`), Reuters (`reuters.com`), The Economist
+(`economist.com`), Financial Times (`ft.com`), The Athletic
+(`theathletic.com`), Quora (`quora.com`), and Towards Data Science
+(`towardsdatascience.com`).
 
-New suite e2e-siteprompt.js (19 checks).
+When you open an article on any of those sites (skipping homepages,
+section hubs, and topic pages), the reader opens automatically with
+a loading screen displaying **"The article is being fetched"** while
+`br-background.js` fetches the cached page from
+`https://freedium-mirror.cfd/` and scrapes it into the reader view.
 
+At the top of the article, the site kicker displays the original
+website's favicon and domain as usual, followed by `via` and the
+access helper's favicon and domain (`freedium-mirror.cfd`) in the
+same format. Closing Reader Mode returns you to the current article.
 
-## What's new in v1.21.4
+In addition, the **Possibly truncated** banner now includes a
+**Try with Freedium** button on Freedium-enabled sites (or **Fetch via Periscope** on all other sites) at the end of the message that sends
+the current article link to `https://periscope.corsfix.com/?<url>`,
+displays the same loading screen, and scrapes and renders the result
+in Reader Mode (`via periscope.corsfix.com`).
 
-New icon. The old flat blue book is replaced with
-an icon that says what the project does: a clean
-open book with tidy text lines on the #0A84FF
-brand blue, with a small spark for the cleaned-up
-article — a cluttered page turned into calm
-reading. Readable at toolbar size (48 px).
-Icon-only release on the v1.21.3 code line: no
-reader behaviour changes. New icon48.png /
-icon96.png (plus a 1024 px master in the source
-icons folder).
+Images with transparent backgrounds (such as Wikipedia infobox logos
+and transparent PNGs/SVGs) automatically have their outer drop-shadow,
+border-radius, and ambient glow removed so they render cleanly against
+the reader background.
+
+Image ambient glow (`.br-glow`) is now scoped to the image wrapper
+only so it never bleeds behind `<figcaption>` text, and captions
+use higher-contrast typography across all themes.
+
+Background helper fetches now include browser credentials, surface the
+exact HTTP status on failures with **Retry**, **Try Periscope**, and
+**Copy Report** actions, and record full access-helper diagnostics
+inside **Copy Extraction Report**.
+
+If a `freedium-mirror.cfd` fetch takes longer than 3 seconds, **Try
+Periscope** and **Open link directly** (navigates the current tab to
+the `freedium-mirror.cfd` link) buttons fade into the loading screen.
+
+PDF export now downscales non-SVG images to a maximum width of `1200px`
+and re-encodes them as JPEG (`0.78` quality) with a background CORS
+fallback, and strips print-time `box-shadow` layers to dramatically
+reduce exported PDF file sizes.
+
+Listen (TTS) and Auto-scroll now register with `navigator.mediaSession`
+and a silent looping `<audio>` keep-alive session so playback appears in
+iOS/browser media controls (play, pause, stop, next/previous paragraph)
+and continues playing when the tab is in the background.
 
 
 ## What's new in v1.21.3

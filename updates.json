@@ -1,300 +1,208 @@
 {
-  "addons": {
-    "orion-beautiful-reader@local": {
-      "updates": [
-        {
-          "version": "1.18.0",
-          "update_link": "https://muse.ai/files/665768643292256/1464940189103567/5s2dnqxxgon9l5yswbdclfsu/beautiful-reader-orion-1.18.0.xpi"
-        },
-        {
-          "version": "1.18.1",
-          "update_link": "https://muse.ai/files/665768643292256/2739468569856812/wbqe3qokeabnmr3r5jpwxa45/beautiful-reader-orion-1.18.1.xpi"
-        },
-        {
-          "version": "1.18.2",
-          "update_link": "https://muse.ai/files/665768643292256/1608817097236408/bbmp831p77hgu2vysfbtcqzu/beautiful-reader-orion-1.18.2.xpi"
-        },
-        {
-          "version": "1.18.3",
-          "update_link": "https://muse.ai/files/665768643292256/1760069921752281/b616wxsljsld0x85l9pkc2qh/beautiful-reader-orion-1.18.3.xpi"
-        },
-        {
-          "version": "1.18.4",
-          "update_link": "https://muse.ai/files/665768643292256/1664275841901762/y69b0w6rtglghxpsl9n5tmv2/beautiful-reader-orion-1.18.4.xpi"
-        },
-        {
-          "version": "1.18.5",
-          "update_link": "https://muse.ai/files/665768643292256/1148323987612318/v756o8isvbh4m1fw3npdyy7l/beautiful-reader-orion-1.18.5.xpi"
-        },
-        {
-          "version": "1.18.6",
-          "update_link": "https://muse.ai/files/665768643292256/1839778254000225/u10dk9wn0qxxf9yz1dlxwk6f/beautiful-reader-orion-1.18.6.xpi"
-        },
-        {
-          "version": "1.18.7",
-          "update_link": "https://muse.ai/files/665768643292256/1672196904277817/oyezl7q5xs5ywar1nv0v65eo/beautiful-reader-orion-1.18.7.xpi"
-        },
-        {
-          "version": "1.18.8",
-          "update_link": "https://muse.ai/files/665768643292256/1137643915917896/n5qp930c7t9v0dddnla7mwoz/beautiful-reader-orion-1.18.8.xpi"
-        },
-        {
-          "version": "1.19.0",
-          "update_link": "https://muse.ai/files/665768643292256/1494288145951609/95n6sw1aj05vdy3krnt0pxsr/beautiful-reader-orion-1.19.0.xpi"
-        },
-        {
-          "version": "1.19.1",
-          "update_link": "https://muse.ai/files/665768643292256/1712762720552364/hhizjz9jkdfdm9nsfpn6ayug/beautiful-reader-orion-1.19.1.xpi"
-        },
-        {
-          "version": "1.19.2",
-          "update_link": "https://muse.ai/files/665768643292256/1500695828638880/d83y3hgcy8r93n04c9d5ctns/beautiful-reader-orion-1.19.2.xpi"
-        },
-        {
-          "version": "1.19.3",
-          "update_link": "https://muse.ai/files/665768643292256/1184636507557103/ohom0azfkpw2hc4k10r1tld3/beautiful-reader-orion-1.19.3.xpi"
-        },
-        {
-          "version": "1.20.0",
-          "update_link": "https://muse.ai/files/665768643292256/1827855251859707/xz2ma3jk45r406xijygobewr/beautiful-reader-orion-1.20.0.xpi"
-        },
-        {
-          "version": "1.20.1",
-          "update_link": "https://muse.ai/files/665768643292256/1285299890485382/s67glixdhhltkbkvz4r78a3o/beautiful-reader-orion-1.20.1.xpi"
-        },
-        {
-          "version": "1.20.2",
-          "update_link": "https://muse.ai/files/665768643292256/1513584834259713/nlthhprov41we86llqxgi3uk/beautiful-reader-orion-1.20.2.xpi"
-        },
-        {
-          "version": "1.20.3",
-          "update_link": "https://muse.ai/files/665768643292256/1126735173330161/ig0p231v9zw92svn22zmrvxq/beautiful-reader-orion-1.20.3.xpi"
-        },
-        {
-          "version": "1.21.0",
-          "update_link": "https://muse.ai/files/665768643292256/4437084123250158/cretffx33t8kkjgvne5y83g6/beautiful-reader-orion-1.21.0.xpi"
-        },
-        {
-          "version": "1.21.1",
-          "update_link": "https://muse.ai/files/665768643292256/1457063549906852/mz9kummynyax9n8vmnkhlj73/beautiful-reader-orion-1.21.1.xpi"
-        },
-        {
-          "version": "1.21.2",
-          "update_link": "https://muse.ai/files/665768643292256/1114381894798176/hbc1jtonwd1ljhiprotrbdtk/beautiful-reader-orion-1.21.2.xpi"
-        },
-        {
-          "version": "1.21.3",
-          "update_link": "https://muse.ai/files/665768643292256/1154747206945233/pjlxmazkwf8fzddup7vcpkog/beautiful-reader-orion-1.21.3.xpi"
-        },
-        {
-          "version": "1.21.4",
-          "update_link": "https://muse.ai/files/665768643292256/1680125410568984/0pb4tfeeimgmmgmulxnjre40/beautiful-reader-orion-1.21.4.xpi"
-        },
-        {
-          "version": "1.21.5",
-          "update_link": "https://muse.ai/files/665768643292256/2142958402998257/1t9b2prgdj1mrcp1vb68cbvi/beautiful-reader-orion-1.21.5.xpi"
-        }
-      ]
+ "addons": {
+  "orion-popup-blocker@local": {
+   "updates": [
+    {
+     "version": "1.2.0",
+     "update_link": "https://muse.ai/files/665768643292256/1666837661772456/o3752r92g610mupgmovpvjw7/orion-popup-blocker-1.2.0.xpi"
     },
-    "orion-popup-blocker@local": {
-      "updates": [
-        {
-          "version": "1.2.0",
-          "update_link": "https://muse.ai/files/665768643292256/1666837661772456/o3752r92g610mupgmovpvjw7/orion-popup-blocker-1.2.0.xpi"
-        },
-        {
-          "version": "1.3.0",
-          "update_link": "https://muse.ai/files/665768643292256/1475133391396340/ok5u9p5pv4k3vvbwt930foyj/orion-popup-blocker-1.3.0.xpi"
-        }
-      ]
+    {
+     "version": "1.3.0",
+     "update_link": "https://muse.ai/files/665768643292256/1475133391396340/ok5u9p5pv4k3vvbwt930foyj/orion-popup-blocker-1.3.0.xpi"
     },
-    "heckyeah-orion@local": {
-      "updates": [
-        {
-          "version": "0.12.0",
-          "update_link": "https://muse.ai/files/665768643292256/1902948311069175/33kc4oxzid78jkqm659daf1h/heckyeah-orion-0.12.0.xpi"
-        },
-        {
-          "version": "0.12.1",
-          "update_link": "https://muse.ai/files/665768643292256/2104635980162113/smwzzx629h4gq6cczgkpkljp/heckyeah-orion-0.12.1.xpi"
-        },
-        {
-          "version": "0.12.2",
-          "update_link": "https://muse.ai/files/665768643292256/975551938569226/vdt00m80isdb2x3krzpuybsk/heckyeah-orion-0.12.2.xpi"
-        },
-        {
-          "version": "0.12.3",
-          "update_link": "https://muse.ai/files/665768643292256/1678974293820013/zgsjl7ca7m2oqtzyzj7s9s6o/heckyeah-orion-0.12.3.xpi"
-        },
-        {
-          "version": "0.12.4",
-          "update_link": "https://muse.ai/files/665768643292256/29594504110240703/qjp2yjnise0auyq7jhi9y4ma/heckyeah-orion-0.12.4.xpi"
-        },
-        {
-          "version": "0.12.5",
-          "update_link": "https://muse.ai/files/665768643292256/1503912634978239/30ksz97h73sa4pjhdmsxxa9s/heckyeah-orion-0.12.5.xpi"
-        },
-        {
-          "version": "0.12.6",
-          "update_link": "https://muse.ai/files/665768643292256/4555292418015608/kjh33hb5dasvjd9xm0vl8nb1/heckyeah-orion-0.12.6.xpi"
-        },
-        {
-          "version": "0.12.7",
-          "update_link": "https://muse.ai/files/665768643292256/2470610186805296/gj844ak78v5oicpi1pxn8p64/heckyeah-orion-0.12.7.xpi"
-        }
-      ]
-    },
-    "yt-native-fullscreen@local": {
-      "updates": [
-        {
-          "version": "2.14.0",
-          "update_link": "https://muse.ai/files/665768643292256/4698597577127514/4smrzwusbzm4swxp1k6bf3r5/yt-native-fullscreen-orion-2.14.0.xpi"
-        },
-        {
-          "version": "2.14.1",
-          "update_link": "https://muse.ai/files/665768643292256/1420871220259837/xkelt2xit8tcwy6lp4k0gh1j/yt-native-fullscreen-orion-2.14.1.xpi"
-        },
-        {
-          "version": "2.15.0",
-          "update_link": "https://muse.ai/files/665768643292256/3704464353091280/uop3cdx9rd3khqifrfusv79y/yt-native-fullscreen-orion-2.15.0.xpi"
-        },
-        {
-          "version": "2.16.0",
-          "update_link": "https://muse.ai/files/665768643292256/1144556318325860/5dihuicpd2ddz9tyjefhidu4/yt-native-fullscreen-orion-2.16.0.xpi"
-        },
-        {
-          "version": "2.17.0",
-          "update_link": "https://muse.ai/files/665768643292256/1156676777340439/0tx65f11fwgmcy0wd1lzo3b5/yt-native-fullscreen-orion-2.17.0.xpi"
-        },
-        {
-          "version": "2.18.0",
-          "update_link": "https://muse.ai/files/665768643292256/1173132532095941/sh9whu1wt6oem4rwj2209dcc/yt-native-fullscreen-orion-2.18.0.xpi"
-        },
-        {
-          "version": "2.19.0",
-          "update_link": "https://muse.ai/files/665768643292256/1696948485143830/00qhqo4drv9zjhw7pljzvzm2/yt-native-fullscreen-orion-2.19.0.xpi"
-        },
-        {
-          "version": "2.20.0",
-          "update_link": "https://muse.ai/files/665768643292256/2668764960227365/7m7cxoenm6i3nczleq0teycy/yt-native-fullscreen-orion-2.20.0.xpi"
-        },
-        {
-          "version": "2.20.1",
-          "update_link": "https://muse.ai/files/665768643292256/1128004760072708/6srxvfmr9efqehr82mvaoced/yt-native-fullscreen-orion-2.20.1.xpi"
-        },
-        {
-          "version": "2.20.2",
-          "update_link": "https://muse.ai/files/665768643292256/1168826572530843/kkaifi4x474x901ipx8d8suc/yt-native-fullscreen-orion-2.20.2.xpi"
-        },
-        {
-          "version": "2.20.3",
-          "update_link": "https://muse.ai/files/665768643292256/1861466048227540/07mzht0u5p7llpouk1612ada/yt-native-fullscreen-orion-2.20.3.xpi"
-        },
-        {
-          "version": "2.20.4",
-          "update_link": "https://muse.ai/files/665768643292256/2584144422068097/shlxcq1jh7ui7a0rxcbeyw7x/yt-native-fullscreen-orion-2.20.4.xpi"
-        },
-        {
-          "version": "2.20.5",
-          "update_link": "https://muse.ai/files/665768643292256/1214868361105744/7nhnq6y7254ptqpw8lfjqbjs/yt-native-fullscreen-orion-2.20.5.xpi"
-        },
-        {
-          "version": "2.20.6",
-          "update_link": "https://muse.ai/files/665768643292256/1129162079727835/my87fqe3ye2u1l1lhoaqdzbh/yt-native-fullscreen-orion-2.20.6.xpi"
-        },
-        {
-          "version": "2.21.0",
-          "update_link": "https://muse.ai/files/665768643292256/1863753908501719/psojcgcnbh3s08rtpbbcsap7/yt-native-fullscreen-orion-2.21.0.xpi"
-        },
-        {
-          "version": "2.21.1",
-          "update_link": "https://muse.ai/files/665768643292256/4590087707932196/0fkfmxdw464k2e2or628dwf6/yt-native-fullscreen-orion-2.21.1.xpi"
-        },
-        {
-          "version": "2.22.0",
-          "update_link": "https://muse.ai/files/665768643292256/4179948945636888/wb9xgjfgpolnmrly4t5dtgag/yt-native-fullscreen-orion-2.22.0.xpi"
-        },
-        {
-          "version": "2.22.1",
-          "update_link": "https://muse.ai/files/665768643292256/2182602472648573/p0viybauetzbdn28o4lfkjgw/yt-native-fullscreen-orion-2.22.1.xpi"
-        },
-        {
-          "version": "2.23.0",
-          "update_link": "https://muse.ai/files/665768643292256/2222568631632115/npjm0k6g2thartv1gsu5chi9/yt-native-fullscreen-orion-2.23.0.xpi"
-        },
-        {
-          "version": "2.24.0",
-          "update_link": "https://muse.ai/files/665768643292256/1942385920382771/ojpmw8w7u6ljcrkw7qjgmfzv/yt-native-fullscreen-orion-2.24.0.xpi"
-        },
-        {
-          "version": "2.25.0",
-          "update_link": "https://muse.ai/files/665768643292256/2064651654246546/n6dn8zgkj39gdic06kgbj5o9/yt-native-fullscreen-orion-2.25.0.xpi"
-        },
-        {
-          "version": "2.26.0",
-          "update_link": "https://muse.ai/files/665768643292256/1630481808763730/dwqzkxo7yb90u12a0kz355sr/yt-native-fullscreen-orion-2.26.0.xpi"
-        },
-        {
-          "version": "2.27.0",
-          "update_link": "https://muse.ai/files/665768643292256/1160909663115586/p9i1yqnzd5yzxt5kkq7zukni/yt-native-fullscreen-orion-2.27.0.xpi"
-        },
-        {
-          "version": "2.28.0",
-          "update_link": "https://muse.ai/files/665768643292256/1133038682937096/65m3l7pqjx6boctj0n3sgx67/yt-native-fullscreen-orion-2.28.0.xpi"
-        },
-        {
-          "version": "2.29.0",
-          "update_link": "https://muse.ai/files/665768643292256/1839732087240066/cpwmiz7q331kaydjsytxr5ik/yt-native-fullscreen-orion-2.29.0.xpi"
-        },
-        {
-          "version": "2.30.0",
-          "update_link": "https://muse.ai/files/665768643292256/2608060549671341/y1lkaa7rvre7wcqcldhh5ggm/yt-native-fullscreen-orion-2.30.0.xpi"
-        },
-        {
-          "version": "2.31.0",
-          "update_link": "https://muse.ai/files/665768643292256/1528699215833967/qmur0kpo2ts2au67u7rchivy/yt-native-fullscreen-orion-2.31.0.xpi"
-        },
-        {
-          "version": "2.32.0",
-          "update_link": "https://muse.ai/files/665768643292256/3069314116754929/ukyzw4mhhaaqpi0m7ip0xt7q/yt-native-fullscreen-orion-2.32.0.xpi"
-        },
-        {
-          "version": "2.33.0",
-          "update_link": "https://muse.ai/files/665768643292256/2496891297385435/b0dlittg45s2snf5q1jhkqrm/yt-native-fullscreen-orion-2.33.0.xpi"
-        },
-        {
-          "version": "2.34.0",
-          "update_link": "https://muse.ai/files/665768643292256/1881735469494161/k364n5hwr0wsmwyuieidv3of/yt-native-fullscreen-orion-2.34.0.xpi"
-        },
-        {
-          "version": "2.35.0",
-          "update_link": "https://muse.ai/files/665768643292256/3689110724585736/g1prp1xns1tyemud61c6qq7m/yt-native-fullscreen-orion-2.35.0.xpi"
-        },
-        {
-          "version": "2.36.0",
-          "update_link": "https://muse.ai/files/665768643292256/1943456173685618/dfo2ks72te6qf9rks0knuc1z/yt-native-fullscreen-orion-2.36.0.xpi"
-        },
-        {
-          "version": "2.37.0",
-          "update_link": "https://muse.ai/files/665768643292256/2677748429338067/c0le0mxwnlpbs72fzodmfbx7/yt-native-fullscreen-orion-2.37.0.xpi"
-        },
-        {
-          "version": "2.38.0",
-          "update_link": "https://muse.ai/files/665768643292256/1456033453404254/nokx4tpzwlzzf0lbfj3c6cfa/yt-native-fullscreen-orion-2.38.0.xpi"
-        },
-        {
-          "version": "2.39.0",
-          "update_link": "https://muse.ai/files/665768643292256/1171149235648929/w7q8gr65u7jkw8zz7n4cfaua/yt-native-fullscreen-orion-2.39.0.xpi"
-        },
-        {
-          "version": "2.40.0",
-          "update_link": "https://muse.ai/files/665768643292256/1858597828691905/38b1aotri8ec4k870hipjyo6/yt-native-fullscreen-orion-2.40.0.xpi"
-        },
-        {
-          "version": "2.41.0",
-          "update_link": "https://muse.ai/files/665768643292256/2400064350812191/dbc7ufkh9fvwz5apbvbsdzoy/yt-native-fullscreen-orion-2.41.0.xpi"
-        }
-      ]
+    {
+     "version": "1.4.0",
+     "update_link": "https://muse.ai/files/665768643292256/3003761029977461/u0hjucz5b13g7g2wde6svtb5/orion-popup-blocker-1.4.0.xpi"
     }
+   ]
+  },
+  "heckyeah-orion@local": {
+   "updates": [
+    {
+     "version": "0.12.0",
+     "update_link": "https://muse.ai/files/665768643292256/1902948311069175/33kc4oxzid78jkqm659daf1h/heckyeah-orion-0.12.0.xpi"
+    },
+    {
+     "version": "0.12.1",
+     "update_link": "https://muse.ai/files/665768643292256/2104635980162113/smwzzx629h4gq6cczgkpkljp/heckyeah-orion-0.12.1.xpi"
+    },
+    {
+     "version": "0.12.2",
+     "update_link": "https://muse.ai/files/665768643292256/975551938569226/vdt00m80isdb2x3krzpuybsk/heckyeah-orion-0.12.2.xpi"
+    },
+    {
+     "version": "0.12.3",
+     "update_link": "https://muse.ai/files/665768643292256/1678974293820013/zgsjl7ca7m2oqtzyzj7s9s6o/heckyeah-orion-0.12.3.xpi"
+    },
+    {
+     "version": "0.12.4",
+     "update_link": "https://muse.ai/files/665768643292256/29594504110240703/qjp2yjnise0auyq7jhi9y4ma/heckyeah-orion-0.12.4.xpi"
+    },
+    {
+     "version": "0.12.5",
+     "update_link": "https://muse.ai/files/665768643292256/1503912634978239/30ksz97h73sa4pjhdmsxxa9s/heckyeah-orion-0.12.5.xpi"
+    },
+    {
+     "version": "0.12.6",
+     "update_link": "https://muse.ai/files/665768643292256/4555292418015608/kjh33hb5dasvjd9xm0vl8nb1/heckyeah-orion-0.12.6.xpi"
+    },
+    {
+     "version": "0.12.7",
+     "update_link": "https://muse.ai/files/665768643292256/2470610186805296/gj844ak78v5oicpi1pxn8p64/heckyeah-orion-0.12.7.xpi"
+    }
+   ]
+  },
+  "yt-native-fullscreen@local": {
+   "updates": [
+    {
+     "version": "2.14.0",
+     "update_link": "https://muse.ai/files/665768643292256/4698597577127514/4smrzwusbzm4swxp1k6bf3r5/yt-native-fullscreen-orion-2.14.0.xpi"
+    },
+    {
+     "version": "2.14.1",
+     "update_link": "https://muse.ai/files/665768643292256/1420871220259837/xkelt2xit8tcwy6lp4k0gh1j/yt-native-fullscreen-orion-2.14.1.xpi"
+    },
+    {
+     "version": "2.15.0",
+     "update_link": "https://muse.ai/files/665768643292256/3704464353091280/uop3cdx9rd3khqifrfusv79y/yt-native-fullscreen-orion-2.15.0.xpi"
+    },
+    {
+     "version": "2.16.0",
+     "update_link": "https://muse.ai/files/665768643292256/1144556318325860/5dihuicpd2ddz9tyjefhidu4/yt-native-fullscreen-orion-2.16.0.xpi"
+    },
+    {
+     "version": "2.17.0",
+     "update_link": "https://muse.ai/files/665768643292256/1156676777340439/0tx65f11fwgmcy0wd1lzo3b5/yt-native-fullscreen-orion-2.17.0.xpi"
+    },
+    {
+     "version": "2.18.0",
+     "update_link": "https://muse.ai/files/665768643292256/1173132532095941/sh9whu1wt6oem4rwj2209dcc/yt-native-fullscreen-orion-2.18.0.xpi"
+    },
+    {
+     "version": "2.19.0",
+     "update_link": "https://muse.ai/files/665768643292256/1696948485143830/00qhqo4drv9zjhw7pljzvzm2/yt-native-fullscreen-orion-2.19.0.xpi"
+    },
+    {
+     "version": "2.20.0",
+     "update_link": "https://muse.ai/files/665768643292256/2668764960227365/7m7cxoenm6i3nczleq0teycy/yt-native-fullscreen-orion-2.20.0.xpi"
+    },
+    {
+     "version": "2.20.1",
+     "update_link": "https://muse.ai/files/665768643292256/1128004760072708/6srxvfmr9efqehr82mvaoced/yt-native-fullscreen-orion-2.20.1.xpi"
+    },
+    {
+     "version": "2.20.2",
+     "update_link": "https://muse.ai/files/665768643292256/1168826572530843/kkaifi4x474x901ipx8d8suc/yt-native-fullscreen-orion-2.20.2.xpi"
+    },
+    {
+     "version": "2.20.3",
+     "update_link": "https://muse.ai/files/665768643292256/1861466048227540/07mzht0u5p7llpouk1612ada/yt-native-fullscreen-orion-2.20.3.xpi"
+    },
+    {
+     "version": "2.20.4",
+     "update_link": "https://muse.ai/files/665768643292256/2584144422068097/shlxcq1jh7ui7a0rxcbeyw7x/yt-native-fullscreen-orion-2.20.4.xpi"
+    },
+    {
+     "version": "2.20.5",
+     "update_link": "https://muse.ai/files/665768643292256/1214868361105744/7nhnq6y7254ptqpw8lfjqbjs/yt-native-fullscreen-orion-2.20.5.xpi"
+    },
+    {
+     "version": "2.20.6",
+     "update_link": "https://muse.ai/files/665768643292256/1129162079727835/my87fqe3ye2u1l1lhoaqdzbh/yt-native-fullscreen-orion-2.20.6.xpi"
+    },
+    {
+     "version": "2.21.0",
+     "update_link": "https://muse.ai/files/665768643292256/1863753908501719/psojcgcnbh3s08rtpbbcsap7/yt-native-fullscreen-orion-2.21.0.xpi"
+    },
+    {
+     "version": "2.21.1",
+     "update_link": "https://muse.ai/files/665768643292256/4590087707932196/0fkfmxdw464k2e2or628dwf6/yt-native-fullscreen-orion-2.21.1.xpi"
+    },
+    {
+     "version": "2.22.0",
+     "update_link": "https://muse.ai/files/665768643292256/4179948945636888/wb9xgjfgpolnmrly4t5dtgag/yt-native-fullscreen-orion-2.22.0.xpi"
+    },
+    {
+     "version": "2.22.1",
+     "update_link": "https://muse.ai/files/665768643292256/2182602472648573/p0viybauetzbdn28o4lfkjgw/yt-native-fullscreen-orion-2.22.1.xpi"
+    },
+    {
+     "version": "2.23.0",
+     "update_link": "https://muse.ai/files/665768643292256/2222568631632115/npjm0k6g2thartv1gsu5chi9/yt-native-fullscreen-orion-2.23.0.xpi"
+    },
+    {
+     "version": "2.24.0",
+     "update_link": "https://muse.ai/files/665768643292256/1942385920382771/ojpmw8w7u6ljcrkw7qjgmfzv/yt-native-fullscreen-orion-2.24.0.xpi"
+    },
+    {
+     "version": "2.25.0",
+     "update_link": "https://muse.ai/files/665768643292256/2064651654246546/n6dn8zgkj39gdic06kgbj5o9/yt-native-fullscreen-orion-2.25.0.xpi"
+    },
+    {
+     "version": "2.26.0",
+     "update_link": "https://muse.ai/files/665768643292256/1630481808763730/dwqzkxo7yb90u12a0kz355sr/yt-native-fullscreen-orion-2.26.0.xpi"
+    },
+    {
+     "version": "2.27.0",
+     "update_link": "https://muse.ai/files/665768643292256/1160909663115586/p9i1yqnzd5yzxt5kkq7zukni/yt-native-fullscreen-orion-2.27.0.xpi"
+    },
+    {
+     "version": "2.28.0",
+     "update_link": "https://muse.ai/files/665768643292256/1133038682937096/65m3l7pqjx6boctj0n3sgx67/yt-native-fullscreen-orion-2.28.0.xpi"
+    },
+    {
+     "version": "2.29.0",
+     "update_link": "https://muse.ai/files/665768643292256/1839732087240066/cpwmiz7q331kaydjsytxr5ik/yt-native-fullscreen-orion-2.29.0.xpi"
+    },
+    {
+     "version": "2.30.0",
+     "update_link": "https://muse.ai/files/665768643292256/2608060549671341/y1lkaa7rvre7wcqcldhh5ggm/yt-native-fullscreen-orion-2.30.0.xpi"
+    },
+    {
+     "version": "2.31.0",
+     "update_link": "https://muse.ai/files/665768643292256/1528699215833967/qmur0kpo2ts2au67u7rchivy/yt-native-fullscreen-orion-2.31.0.xpi"
+    },
+    {
+     "version": "2.32.0",
+     "update_link": "https://muse.ai/files/665768643292256/3069314116754929/ukyzw4mhhaaqpi0m7ip0xt7q/yt-native-fullscreen-orion-2.32.0.xpi"
+    },
+    {
+     "version": "2.33.0",
+     "update_link": "https://muse.ai/files/665768643292256/2496891297385435/b0dlittg45s2snf5q1jhkqrm/yt-native-fullscreen-orion-2.33.0.xpi"
+    },
+    {
+     "version": "2.34.0",
+     "update_link": "https://muse.ai/files/665768643292256/1881735469494161/k364n5hwr0wsmwyuieidv3of/yt-native-fullscreen-orion-2.34.0.xpi"
+    },
+    {
+     "version": "2.35.0",
+     "update_link": "https://muse.ai/files/665768643292256/3689110724585736/g1prp1xns1tyemud61c6qq7m/yt-native-fullscreen-orion-2.35.0.xpi"
+    },
+    {
+     "version": "2.36.0",
+     "update_link": "https://muse.ai/files/665768643292256/1943456173685618/dfo2ks72te6qf9rks0knuc1z/yt-native-fullscreen-orion-2.36.0.xpi"
+    },
+    {
+     "version": "2.37.0",
+     "update_link": "https://muse.ai/files/665768643292256/2677748429338067/c0le0mxwnlpbs72fzodmfbx7/yt-native-fullscreen-orion-2.37.0.xpi"
+    },
+    {
+     "version": "2.38.0",
+     "update_link": "https://muse.ai/files/665768643292256/1456033453404254/nokx4tpzwlzzf0lbfj3c6cfa/yt-native-fullscreen-orion-2.38.0.xpi"
+    },
+    {
+     "version": "2.39.0",
+     "update_link": "https://muse.ai/files/665768643292256/1171149235648929/w7q8gr65u7jkw8zz7n4cfaua/yt-native-fullscreen-orion-2.39.0.xpi"
+    },
+    {
+     "version": "2.40.0",
+     "update_link": "https://muse.ai/files/665768643292256/1858597828691905/38b1aotri8ec4k870hipjyo6/yt-native-fullscreen-orion-2.40.0.xpi"
+    },
+    {
+     "version": "2.41.0",
+     "update_link": "https://muse.ai/files/665768643292256/2400064350812191/dbc7ufkh9fvwz5apbvbsdzoy/yt-native-fullscreen-orion-2.41.0.xpi"
+    }
+   ]
   }
+ }
 }

@@ -1,4 +1,100 @@
-# Popup Blocker for Orion — v1.3.0
+# Popup Blocker for Orion — v1.4.0
+
+## What's new in v1.4.0 — Apple-style usability, visuals, motion
+
+The blocking engine (`page-hook.js`) is **untouched**; this is
+the UX layer plus gap-filling. No new permissions.
+
+- **Glass UI, light + dark.** Liquid-glass materials
+  (`backdrop-filter` blur/saturate, hairlines, specular edge),
+  iOS semantic colours with system blue as the single accent
+  and red demoted to the glyph/count/destructive actions,
+  `-apple-system` type scale, continuous-corner radii, inset
+  grouped lists, inline SVG glyph (no emoji). Degrades to
+  opaque under `prefers-reduced-transparency`.
+- **One morphing capsule.** The pill and badge are a single
+  element that springs in, then collapses Dynamic-Island-style
+  to a count badge (44pt hit area). Count rolls on increment,
+  one subtle pulse per new block, panel grows from the anchor
+  (bottom sheet with grabber + scrim on narrow screens).
+  `prefers-reduced-motion` swaps movement for short fades.
+- **Settings exist before anything is blocked.** A toolbar
+  popup (`popup.html`: site, mode segmented control, allow
+  switch, 10-minute grant, per-site mode, blocked-in-this-tab
+  count) and a Settings page (`options.html`: today/7-day
+  stats, most-blocked hosts, searchable allowlist with remove,
+  site overrides, temporary grants, capped local history with
+  Clear History, update check). If Orion's toolbar popup is
+  unreliable, nothing is lost — the in-page panel and Settings
+  carry the same controls, and the panel footer opens Settings.
+- **Allow for 10 minutes.** Timed per-site grants with a
+  countdown bar, stored with an expiry timestamp, auto-expiring
+  even across reloads. Per-site Strict/Smart override alongside
+  the global mode. One shared settings schema (`opb_settings`,
+  migrated from the old loose keys) in `opb-core.js`, used by
+  panel, popup, and Settings; changes reach open pages live
+  via `storage.onChanged` (message fallback included).
+- **Grouped, plain-language entries.** Blocks group by host
+  ("ads.example.com ×7", expandable), relative time with clock
+  time, one plain sentence for why it was blocked with the
+  technical note under Details, monogram tiles (no favicon
+  fetching, nothing leaks), swipe left to dismiss / right to
+  open, long-press context menu, copy confirms in place.
+- **Panel ergonomics + accessibility.** Tap-outside and Escape
+  dismiss, swipe-down sheet dismissal with finger tracking,
+  drag-to-reposition popover remembered per orientation,
+  safe-area aware on all sides, 44pt targets everywhere,
+  `role="dialog"`, labelled controls, throttled VoiceOver
+  announcements, visible focus, relative units for Dynamic
+  Type / 200% zoom.
+- **Storm coalescing.** Counts tick without re-animating, list
+  re-renders coalesce, announcements throttle to one per 3s,
+  and the capsule does not re-expand after dismissal unless a
+  new host appears. First block explains itself once.
+- **Toolbar badge.** Blocked count for the tab on the toolbar
+  button (feature-detected; silently absent if Orion lacks it).
+- **Local history.** Last 200 blocks (time, host, kind) in
+  storage for the stats above. Nothing leaves the device.
+
+### Honest limits (v1.4)
+
+- Build-verified only: harness 39/39 (31 engine tests
+  unchanged + 8 core-logic tests) and DOM-stub smoke runs of
+  the popup/Settings scripts. No on-device Orion behaviour has
+  been observed for the new UI.
+- Orion's toolbar popup and `browserAction` badge are
+  beta-API surface; both are feature-detected with fallbacks,
+  but whether they render in Orion needs a device test.
+- `backdrop-filter` over arbitrary page content, sheet
+  gestures vs. list scrolling, and long-press timing are
+  WebKit behaviours the harness cannot prove.
+- Cross-origin frame realms still rely on their own
+  content-script injection; the redirect shield only knows
+  hosts the page first tried to pop.
+
+### On-device test checklist (v1.4)
+
+1. Install over v1.3 (remove old first); open a clean page —
+   no UI should appear. Open the toolbar popup: site, mode,
+   and "No popups blocked in this tab yet" should show.
+2. On atlantic.bz, tap page text: capsule springs in (glass,
+   red glyph, count), shrinks to badge after ~4s; tap badge:
+   panel/sheet opens grouped by host with plain-language
+   reasons. Try swipe-left on an entry, long-press menu,
+   tap-outside and Escape dismissal.
+3. Toggle Smart/Strict in the popup and confirm the open page
+   obeys without reload; allow the site for 10 minutes and
+   watch the countdown; end it early.
+4. Settings page: stats increment, allowlist search/remove
+   works, Clear History empties stats.
+5. Light and dark mode; Reduce Motion and Reduce Transparency
+   in iOS Settings; larger text size.
+6. Popup storm page: capsule should not flap; count ticks,
+   badge pulses once per block.
+
+Remove the old version in Orion before installing v1.4.
+
+---
 
 ## What's new in v1.3.0 — stronger blocking
 

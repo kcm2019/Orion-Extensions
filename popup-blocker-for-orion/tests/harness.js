@@ -7,6 +7,8 @@ const assert = require('assert');
 const hookSrc = fs.readFileSync(__dirname + '/../page-hook.js', 'utf8');
 const bgSrc = fs.readFileSync(__dirname + '/../background.js', 'utf8');
 const updSrc = fs.readFileSync(__dirname + '/../update-check.js', 'utf8');
+const coreSrc = fs.readFileSync(__dirname + '/../opb-core.js', 'utf8');
+const Core = require('../opb-core.js');
 
 function makeHookEnv() {
   const posted = [];
@@ -396,6 +398,7 @@ const blankAnchor = {
       setTimeout: () => 0, clearTimeout: () => {},
     };
     vm.createContext(sandbox);
+    vm.runInContext(coreSrc, sandbox);
     vm.runInContext(contentSrc, sandbox);
     await new Promise((r) => setTimeout(r, 10));
     console.log('PASS 20 content script loads at document_start');
@@ -551,6 +554,7 @@ const blankAnchor = {
     };
     vm.createContext(csandbox);
     vm.runInContext(updSrc, csandbox);
+    vm.runInContext(coreSrc, csandbox);
     vm.runInContext(contentSrc, csandbox);
     await new Promise((r) => setTimeout(r, 20));
     console.log('PASS 24 background startup check + content loads with checker');
@@ -692,5 +696,123 @@ const blankAnchor = {
     console.log('PASS 31 same-tab link click posts nav-intent');
   }
 
-  console.log('ALL 31 TESTS PASS');
+  // 32. v1.4 core: settings normalize + legacy migration + sanitization
+  {
+    const migrated = Core.normalizeSettings(null, { opb_mode: 'smart', opb_allowlist: ['a.com', 'a.com', 42] });
+    assert.strictEqual(migrated.mode, 'smart');
+    assert.deepStrictEqual(migrated.allowlist, ['a.com']);
+    const clean = Core.normalizeSettings(
+      { mode: 'bogus', allowlist: 'nope', siteModes: { 'x.com': 'smart', 'y.com': 'bogus' },
+        tempAllow: { 'z.com': 123, 'w.com': 'NaN-ish' }, seenFirstBlock: 1 }, null);
+    assert.strictEqual(clean.mode, 'strict');
+    assert.deepStrictEqual(clean.siteModes, { 'x.com': 'smart' });
+    assert.deepStrictEqual(clean.tempAllow, { 'z.com': 123 });
+    assert.strictEqual(clean.seenFirstBlock, true);
+    console.log('PASS 32 core settings normalize/migrate/sanitize');
+  }
+
+  // 33. v1.4 core: effective mode override + site state precedence
+  {
+    const now = 1000000;
+    const s = Core.normalizeSettings({
+      mode: 'strict', allowlist: ['ok.com'],
+      siteModes: { 'smart.com': 'smart' }, tempAllow: { 'temp.com': now + 60000 },
+    }, null);
+    assert.strictEqual(Core.effectiveMode(s, 'smart.com'), 'smart');
+    assert.strictEqual(Core.effectiveMode(s, 'other.com'), 'strict');
+    assert.strictEqual(Core.siteState(s, 'ok.com', now).via, 'allowlist');
+    assert.strictEqual(Core.siteState(s, 'temp.com', now).via, 'temp');
+    assert.strictEqual(Core.siteState(s, 'temp.com', now + 61000).allowed, false, 'temp grant expires');
+    assert.strictEqual(Core.siteState(s, 'nope.com', now).allowed, false);
+    console.log('PASS 33 core effective mode + allow precedence + temp expiry');
+  }
+
+  // 34. v1.4 core: grant/revoke/prune/next-expiry
+  {
+    const now = 5000000;
+    const s = Core.defaultSettings();
+    const exp = Core.grantTemp(s, 'a.com', now);
+    assert.strictEqual(exp, now + 10 * 60 * 1000);
+    Core.grantTemp(s, 'b.com', now - 11 * 60 * 1000);
+    assert.strictEqual(Core.nextTempExpiry(s, now), exp);
+    assert.strictEqual(Core.pruneTemp(s, now), true, 'expired grant pruned');
+    assert.strictEqual(s.tempAllow['b.com'], undefined);
+    assert.strictEqual(Core.revokeTemp(s, 'a.com'), true);
+    assert.strictEqual(Core.nextTempExpiry(s, now), 0);
+    assert.strictEqual(Core.countdownLabel(now + 9 * 60 * 1000 + 5000, now), '9:05');
+    console.log('PASS 34 core timed grants lifecycle');
+  }
+
+  // 35. v1.4 core: grouping by host, newest group first
+  {
+    const entries = [
+      { id: '1', url: 'https://ads.example.com/a', time: 100 },
+      { id: '2', url: 'https://other.example.com/x', time: 300 },
+      { id: '3', url: 'https://ads.example.com/b', time: 200 },
+      { id: '4', url: 'about:blank', pendingBlank: true, time: 400 },
+    ];
+    const groups = Core.groupEntries(entries);
+    assert.strictEqual(groups.length, 3);
+    assert.strictEqual(groups[0].host, 'about:blank');
+    assert.strictEqual(groups[1].host, 'other.example.com');
+    assert.strictEqual(groups[2].host, 'ads.example.com');
+    assert.strictEqual(groups[2].count, 2);
+    assert.strictEqual(groups[2].newest.id, '3');
+    assert.strictEqual(Core.monogram('www.zyphylo.com'), 'Z');
+    console.log('PASS 35 core entry grouping');
+  }
+
+  // 36. v1.4 core: plain-language reasons + technical detail
+  {
+    assert.ok(Core.humanReason({ kind: 'window.open', note: 'popunder: opened from a click on a non-interactive element' }).includes('not on a link'));
+    assert.ok(Core.humanReason({ kind: 'link', note: 'href swapped after mousedown' }).includes('changed its destination'));
+    assert.ok(Core.humanReason({ kind: 'redirect', note: 'stopped by the redirect shield' }).includes('redirect'));
+    assert.ok(Core.humanReason({ kind: 'link', note: 'popup forced by <base target>' }).includes('forces every link'));
+    assert.strictEqual(
+      Core.technicalReason({ kind: 'window.open (iframe)', note: 'x', frameHost: 'f.com' }),
+      'window.open (iframe) · x · via iframe f.com');
+    console.log('PASS 36 core human reasons');
+  }
+
+  // 37. v1.4 core: relative time
+  {
+    const now = 10000000;
+    assert.strictEqual(Core.relativeTime(now - 5000, now), 'just now');
+    assert.strictEqual(Core.relativeTime(now - 2 * 60000, now), '2m ago');
+    assert.strictEqual(Core.relativeTime(now - 3 * 3600000, now), '3h ago');
+    assert.strictEqual(Core.relativeTime(now - 2 * 86400000, now), '2d ago');
+    console.log('PASS 37 core relative time');
+  }
+
+  // 38. v1.4 core: storm coalescing decisions
+  {
+    const base = { uiState: 'badge', userDismissed: true, knownHosts: { 'a.com': true }, recentCount: 1 };
+    assert.strictEqual(Core.shouldExpandPill(base, 'a.com'), false, 'known host stays badge');
+    assert.strictEqual(Core.shouldExpandPill(base, 'new.com'), true, 'new host re-expands');
+    assert.strictEqual(Core.shouldExpandPill({ ...base, recentCount: 9 }, 'new.com'), false, 'storm never re-expands');
+    assert.strictEqual(Core.shouldExpandPill({ ...base, userDismissed: false }, 'a.com'), true);
+    assert.strictEqual(Core.shouldExpandPill({ ...base, uiState: 'panel' }, 'new.com'), false);
+    console.log('PASS 38 core storm coalescing');
+  }
+
+  // 39. v1.4 core: history cap + stats + allowlist search
+  {
+    let hist = [];
+    for (let i = 0; i < 250; i++) hist = Core.historyAppend(hist, { t: i, host: 'h' + (i % 3) + '.com', kind: 'window.open' });
+    assert.strictEqual(hist.length, 200);
+    const now = new Date(); now.setHours(12, 0, 0, 0);
+    const t = now.getTime();
+    const stats = Core.historyStats([
+      { t: t - 3600000, host: 'a.com' }, { t: t - 7200000, host: 'a.com' },
+      { t: t - 3 * 86400000, host: 'b.com' }, { t: t - 30 * 86400000, host: 'c.com' },
+    ], t);
+    assert.strictEqual(stats.today, 2);
+    assert.strictEqual(stats.week, 3);
+    assert.strictEqual(stats.topHosts[0].host, 'a.com');
+    assert.deepStrictEqual(Core.searchAllowlist(['b.com', 'a.com', 'ads.com'], 'AD'), ['ads.com']);
+    assert.deepStrictEqual(Core.searchAllowlist(['b.com', 'a.com'], ''), ['a.com', 'b.com']);
+    console.log('PASS 39 core history stats + search');
+  }
+
+  console.log('ALL 39 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

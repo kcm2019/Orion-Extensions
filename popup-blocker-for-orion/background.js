@@ -1,5 +1,5 @@
 'use strict';
-/* Popup Blocker for Orion — background (v1.3.0)
+/* Popup Blocker for Orion — background (v1.4.0)
  * One job: open a blocked popup's URL in a real tab when the user
  * taps Open in the panel. tabs.create is extension-privileged, so
  * no popup blocker (including this one) can stop it. If Orion's
@@ -45,10 +45,34 @@
     Object.keys(map).forEach(function (k) { if (map[k] < now) delete map[k]; });
   }
 
+  /* -------- v1.4 toolbar badge --------
+   * Quiet, Safari-style: the blocked count for this tab on the
+   * toolbar button. Feature-detected — if Orion has no
+   * browserAction badge, this silently does nothing and the
+   * in-page capsule remains the indicator.
+   */
+  function setBadge(tabId, count) {
+    try {
+      var ba = api.browserAction || api.action;
+      if (!ba || !ba.setBadgeText) return;
+      var text = count > 0 ? String(Math.min(count, 99)) : '';
+      var p = ba.setBadgeText({ tabId: tabId, text: text });
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+      if (ba.setBadgeBackgroundColor) {
+        var c = ba.setBadgeBackgroundColor({ tabId: tabId, color: '#ff3b30' });
+        if (c && typeof c.catch === 'function') c.catch(function () {});
+      }
+    } catch (e) {}
+  }
+
   api.runtime.onMessage.addListener(function (msg, sender) {
     if (!msg) return undefined;
     var tabId = shieldTabId(sender);
     if (tabId === null) return undefined;
+    if (msg.type === 'opb-badge') {
+      setBadge(tabId, Number(msg.count) || 0);
+      return undefined;
+    }
     try {
       if (msg.type === 'opb-blocked-note' && msg.host) {
         var hosts = shieldBlocked[tabId] || (shieldBlocked[tabId] = {});

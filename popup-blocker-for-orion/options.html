@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Popup Blocker Settings</title>
+<link rel="stylesheet" href="opb-ui.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <span class="glyph" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="7" width="13" height="11" rx="2.5"/><path d="M4 16.5v-11A2.5 2.5 0 0 1 6.5 3h11"/><line x1="3.5" y1="20.5" x2="20.5" y2="3.5"/></svg>
+    </span>
+    <div>
+      <h1>Popup Blocker</h1>
+      <div class="sub" id="versionLine">Settings</div>
+    </div>
+  </div>
+
+  <h2>Blocked</h2>
+  <div class="stats">
+    <div class="stat"><div class="num" id="statToday">–</div><div class="cap">Today</div></div>
+    <div class="stat"><div class="num" id="statWeek">–</div><div class="cap">Last 7 days</div></div>
+  </div>
+  <div id="topHostsBox"></div>
+
+  <h2>Blocking</h2>
+  <div class="seg" id="modeSeg" role="radiogroup" aria-label="Blocking mode"></div>
+  <div class="sub" id="modeHint" style="margin:7px 4px 0"></div>
+
+  <h2>Allowed sites</h2>
+  <input class="search" id="allowSearch" type="search" placeholder="Search allowed sites" aria-label="Search allowed sites">
+  <div class="card" id="allowCard"></div>
+  <div class="sub" style="margin:7px 4px 0">Popups are always allowed on these sites. Add a site from the panel or the toolbar popup while you are on it.</div>
+
+  <div id="overrideSection">
+    <h2>Site mode overrides</h2>
+    <div class="card" id="overrideCard"></div>
+  </div>
+
+  <div id="tempSection">
+    <h2>Temporarily allowed</h2>
+    <div class="card" id="tempCard"></div>
+  </div>
+
+  <h2>History</h2>
+  <div class="card" id="historyCard"></div>
+  <div style="margin-top:10px">
+    <button class="textbtn red" id="clearHistoryBtn">Clear History</button>
+  </div>
+  <div class="sub" style="margin:4px">The last 200 blocked popups, stored only on this device. Clearing history does not change any settings.</div>
+
+  <h2>Updates</h2>
+  <div class="card">
+    <div class="rowline">
+      <div class="grow">
+        <div class="rowtitle" id="updateTitle">Check for updates</div>
+        <div class="rowsub" id="updateSub"></div>
+      </div>
+      <button class="textbtn" id="updateBtn">Check</button>
+    </div>
+  </div>
+
+  <div class="foot">
+    Popup Blocker runs entirely on this device. It stores your settings and a
+    short local log of blocked popups, and contacts only the update feed you
+    configured. Blocked popups can always be opened from the in-page panel.
+  </div>
+</div>
+<script src="opb-core.js"></script>
+<script src="update-check.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

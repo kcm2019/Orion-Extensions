@@ -48,7 +48,7 @@
     "webRequestBlocking",
     "unlimitedStorage"
   ],
-  "version": "1.21.6",
+  "version": "1.21.7",
   "browser_action": {
     "default_title": "Beautiful Reader",
     "default_popup": "popup.html",

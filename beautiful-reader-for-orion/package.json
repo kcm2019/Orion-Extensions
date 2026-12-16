@@ -1,6 +1,6 @@
 {
   "name": "beautiful-reader-for-orion",
-  "version": "1.21.6",
+  "version": "1.21.7",
   "private": true,
   "devDependencies": {
     "jsdom": "^24.0.0"

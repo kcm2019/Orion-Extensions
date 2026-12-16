@@ -1,4 +1,18 @@
-# Beautiful Reader for Orion — v1.21.6
+# Beautiful Reader for Orion — v1.21.7
+
+## What's new in v1.21.7
+
+Image viewer close fixed on Firefox desktop. The viewer's
+pointerdown handler called `setPointerCapture` on the viewer
+for every press — including presses on the ✕ button — which
+retargets pointerup and click to the viewer in Firefox, so
+the close button's click handler never fired. Presses on the
+✕ are no longer captured or treated as drags. Clicking or
+tapping off the image (the backdrop around it) now also
+closes the viewer; a clean press is decided from the recorded
+pointerdown target, since capture retargets the click event.
+Drags, pinch, double-tap zoom, and swipe-to-close are
+unchanged. New suite e2e-viewer-close.js.
 
 ## What's new in v1.21.6
 

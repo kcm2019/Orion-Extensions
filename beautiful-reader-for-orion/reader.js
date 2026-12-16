@@ -170,7 +170,7 @@
     '.br-body h3{font-size:1.2em;line-height:1.3;margin:1.5em 0 .55em;font-weight:700}',
     '.br-body h4,.br-body h5,.br-body h6{font-size:1.05em;margin:1.4em 0 .5em;font-weight:700}',
     '.br-body img{max-width:100%;height:auto;border-radius:12px;display:block;margin:0 auto;box-shadow:0 12px 32px rgba(0,0,0,.20),0 2px 8px rgba(0,0,0,.12);cursor:zoom-in}',
-    '#br-viewer{position:fixed;inset:0;z-index:200;background:rgba(8,8,10,.95);display:none;overflow:hidden;touch-action:none;opacity:0;transition:opacity .22s ease;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);font-family:-apple-system,system-ui,sans-serif}',
+    '#br-viewer{position:fixed;inset:0;z-index:200;cursor:zoom-out;background:rgba(8,8,10,.95);display:none;overflow:hidden;touch-action:none;opacity:0;transition:opacity .22s ease;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);font-family:-apple-system,system-ui,sans-serif}',
     '#br-viewer.br-vis{opacity:1}',
     '#br-viewer.br-on{display:block}',
     '#br-viewer .br-vstage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;will-change:transform}',
@@ -4380,12 +4380,12 @@
   }
 
   // ---------- image viewer: pinch / double-tap zoom, pan, swipe away ----------
-  var V = { el: null, stage: null, img: null, cap: null, scale: 1, tx: 0, ty: 0, pointers: {}, pinchDist: 0, lastTap: 0, dragStart: null };
+  var V = { el: null, stage: null, img: null, cap: null, scale: 1, tx: 0, ty: 0, pointers: {}, pinchDist: 0, lastTap: 0, dragStart: null, downTarget: null };
 
   function buildViewer() {
     if (V.el) return;
     var v = el('div'); v.id = 'br-viewer';
-    var hint = el('div', 'br-vhint', 'Pinch or double-tap to zoom · swipe to close');
+    var hint = el('div', 'br-vhint', 'Swipe or click outside to close · pinch or double-tap to zoom');
     var close = el('button', 'br-vclose', '✕');
     var stage = el('div', 'br-vstage');
     var img = el('img'); img.alt = '';
@@ -4402,6 +4402,13 @@
     }
     V.apply = apply;
     v.addEventListener('pointerdown', function (ev) {
+      // Never capture a press on the close button (v1.21.7):
+      // setPointerCapture on the viewer retargets pointerup
+      // and click to the viewer in Firefox, so the button's
+      // click handler never fired and the ✕ was dead on
+      // desktop. Let the button receive its own click.
+      if (ev.target && ev.target.closest && ev.target.closest('.br-vclose')) return;
+      V.downTarget = ev.target;
       V.pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       var ids = Object.keys(V.pointers);
       if (ids.length === 1) {
@@ -4440,6 +4447,20 @@
       if (Object.keys(V.pointers).length < 2) V.pinchDist = 0;
       if (Object.keys(V.pointers).length === 0) {
         V.dragStart = null;
+        // Click/tap off the image closes (v1.21.7): a clean
+        // press (<=8px travel) that started on the backdrop —
+        // stage, viewer, or hint strip, never the image or
+        // caption. Decided here, not in a click handler,
+        // because pointer capture retargets click to the
+        // viewer; the recorded down-target is the truth.
+        if (wasDrag && Math.hypot(ev.clientX - wasDrag.x, ev.clientY - wasDrag.y) <= 8) {
+          var t = V.downTarget;
+          V.downTarget = null;
+          if (t === v || t === stage || (t && t.classList && t.classList.contains('br-vhint'))) {
+            closeViewer(0, 0); return;
+          }
+        }
+        V.downTarget = null;
         if (V.scale === 1 && wasDrag) {
           var dx = ev.clientX - wasDrag.x, dy = ev.clientY - wasDrag.y;
           if (C.shouldDismissSwipe(dx, dy)) { closeViewer(dx, dy); return; }
@@ -4481,7 +4502,7 @@
     if (!cap && imgEl.alt && !C.looksLikeFilename(imgEl.alt)) cap = imgEl.alt;
     V.cap.textContent = cap || '';
     V.cap.style.display = cap ? '' : 'none';
-    V.scale = 1; V.tx = 0; V.ty = 0; V.pointers = {};
+    V.scale = 1; V.tx = 0; V.ty = 0; V.pointers = {}; V.downTarget = null; V.dragStart = null;
     V.apply();
     // Clear the drag-fade residue (v1.19.1): while a swipe
     // is tracked, pointermove writes the viewer's INLINE

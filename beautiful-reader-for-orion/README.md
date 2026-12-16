@@ -1,4 +1,18 @@
-# Beautiful Reader for Orion — v1.21.0
+# Beautiful Reader for Orion — v1.21.6
+
+## What's new in v1.21.6
+
+Trackpad swipe back/forward works again in Firefox. The reader
+overlay set `overscroll-behavior: contain` on both axes, which
+disables native horizontal swipe navigation — the two-finger
+trackpad gesture never reached the browser. It is now
+`overscroll-behavior: auto contain`: horizontal overscroll
+chains to the browser (history back/forward), vertical stays
+contained so scrolling never chains to the page behind the
+reader. Inner horizontal scrollers (image gallery, tables,
+code blocks, math) contain the x axis, so scrolling them to
+their edge does not navigate away, and the settings sheet /
+menu panel contain both axes. New suite e2e-swipe-nav.js.
 
 ## What's new in v1.21.0
 

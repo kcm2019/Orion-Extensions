@@ -301,7 +301,7 @@
     Promise.all(BACKUP_KEYS.map(function (k) { return storageGet(k, null); })).then(function (vals) {
       var data = {};
       BACKUP_KEYS.forEach(function (k, i) { if (vals[i] !== null && vals[i] !== undefined) data[k] = vals[i]; });
-      var payload = JSON.stringify({ app: 'BeautifulReader', version: '1.21.0', exportedAt: new Date().toISOString(), data: data }, null, 2);
+      var payload = JSON.stringify({ app: 'BeautifulReader', version: '1.21.6', exportedAt: new Date().toISOString(), data: data }, null, 2);
       var blob = new Blob([payload], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);

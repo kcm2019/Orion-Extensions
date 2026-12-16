@@ -1,5 +1,5 @@
 'use strict';
-/* Popup Blocker for Orion v1.4.0 (Firefox MV2) — content script.
+/* Popup Blocker for Orion v1.5.0 (Firefox MV2) — content script.
  *
  * The blocking engine is unchanged from v1.3.0 (page-hook.js is
  * untouched). v1.4 is the usability/visual layer:
@@ -105,6 +105,7 @@
       pushConfig();
       scheduleTempExpiry();
       renderControls();
+      checkScrollLock('settings');
     }).catch(function () { settingsLoaded = true; pushConfig(); });
   }
   function scheduleTempExpiry() {
@@ -130,6 +131,7 @@
         pushConfig();
         scheduleTempExpiry();
         renderControls();
+        checkScrollLock('settings-change');
       });
     }
   } catch (e) {}
@@ -140,6 +142,7 @@
       window.postMessage({
         __opb: true, from: 'content', type: 'config',
         mode: st.mode, allowSite: st.allowed,
+        scrollUnlock: scrollModeForSite(),
       }, '*');
     } catch (e) {}
   }
@@ -429,6 +432,198 @@
         done();
       } catch (err) { setStatus('Copy failed — the full link is in the details'); }
     }
+  }
+
+
+  /* ---------------- scroll unlock (v1.5) ----------------
+   * Paywall/consent scroll locks: overflow:hidden on html/body,
+   * position:fixed body with a negative top offset, lock
+   * classes, touch-action:none, and JS wheel/touchmove
+   * preventDefault handlers (the page hook forces those passive;
+   * see page-hook.js). Auto mode unlocks locks present at load
+   * and any lock the user tries to scroll against twice, but
+   * leaves a lock that appears right after a tap (a menu/modal
+   * the user opened) alone until scroll intent shows. Always
+   * unlocks everything; Off never touches it. Per-site opt-out
+   * in the panel. Fail-open throughout.
+   */
+  var scrollState = {
+    locked: false, unlocked: false, attempts: 0,
+    lastTapAt: null, loadAt: Date.now(), applying: false,
+    noticeMode: false, started: false,
+  };
+  function scrollModeForSite() {
+    if (SETTINGS.scrollOffSites && SETTINGS.scrollOffSites.indexOf(HOST) !== -1) return 'off';
+    return SETTINGS.scrollUnlock || 'auto';
+  }
+  function lockPresentNow() {
+    try {
+      var nodes = [document.documentElement, document.body];
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (!n) continue;
+        var cs = window.getComputedStyle ? getComputedStyle(n) : null;
+        if (Core && Core.isLockStyle(cs)) return true;
+        // When our !important sheet masks the computed style,
+        // the site's intent still shows in inline style/classes.
+        if (scrollState.unlocked && n.style &&
+            (n.style.overflow === 'hidden' || n.style.overflowY === 'hidden')) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  function pageTaller() {
+    try {
+      var h = Math.max(
+        document.documentElement ? document.documentElement.scrollHeight : 0,
+        document.body ? document.body.scrollHeight : 0);
+      return h > window.innerHeight * 1.15;
+    } catch (e) { return false; }
+  }
+  function ensureUnlockSheet() {
+    try {
+      if (document.getElementById('opb-scroll-unlock')) return;
+      var style = document.createElement('style');
+      style.id = 'opb-scroll-unlock';
+      style.textContent =
+        'html.opb-unlocked, body.opb-unlocked { overflow:visible !important;' +
+        ' overflow-y:auto !important; overflow-x:visible !important;' +
+        ' position:static !important; height:auto !important;' +
+        ' max-height:none !important; touch-action:auto !important;' +
+        ' overscroll-behavior:auto !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    } catch (e) {}
+  }
+  function applyUnlock() {
+    if (scrollState.applying) return;
+    scrollState.applying = true;
+    try {
+      ensureUnlockSheet();
+      var restoreY = 0;
+      [document.documentElement, document.body].forEach(function (n) {
+        if (!n) return;
+        // position:fixed + top:-Npx trick: remember where the
+        // reader was so unlocking does not jump to the top.
+        try {
+          if (n.style && n.style.top && /^-\d/.test(n.style.top)) {
+            restoreY = Math.max(restoreY, Math.abs(parseInt(n.style.top, 10)) || 0);
+            n.style.removeProperty('top');
+          }
+          if (n.style) {
+            ['overflow', 'overflow-y', 'overflow-x', 'touch-action'].forEach(function (prop) {
+              var v = n.style.getPropertyValue(prop);
+              if (v === 'hidden' || v === 'clip' || v === 'none') n.style.removeProperty(prop);
+            });
+            if (n.style.position === 'fixed') n.style.removeProperty('position');
+            if (n.style.height === '100%' || n.style.height === '100vh') n.style.removeProperty('height');
+          }
+          if (n.classList && Core) {
+            Core.LOCK_CLASSES.forEach(function (c) { n.classList.remove(c); });
+            n.classList.add('opb-unlocked');
+          }
+        } catch (e) {}
+      });
+      var wasUnlocked = scrollState.unlocked;
+      scrollState.unlocked = true;
+      scrollState.locked = true;
+      if (restoreY > 0) { try { window.scrollTo(0, restoreY); } catch (e) {} }
+      if (!wasUnlocked) onScrollUnlocked();
+    } catch (e) {}
+    scrollState.applying = false;
+  }
+  function removeUnlock() {
+    try {
+      [document.documentElement, document.body].forEach(function (n) {
+        if (n && n.classList) n.classList.remove('opb-unlocked');
+      });
+    } catch (e) {}
+    scrollState.unlocked = false;
+  }
+  function checkScrollLock(reason) {
+    if (!IS_TOP || !document.body) return;
+    try {
+      var mode = scrollModeForSite();
+      if (mode === 'off') {
+        if (scrollState.unlocked) removeUnlock();
+        scrollState.locked = lockPresentNow();
+        return;
+      }
+      var locked = lockPresentNow();
+      scrollState.locked = locked || scrollState.unlocked;
+      if (!locked && !scrollState.unlocked) return;
+      var decide = Core ? Core.shouldUnlock({
+        mode: mode,
+        offSite: false,
+        lockPresent: locked || scrollState.unlocked,
+        pageTaller: pageTaller() || scrollState.unlocked,
+        msSinceLoad: Date.now() - scrollState.loadAt,
+        msSinceInteractiveTap: scrollState.lastTapAt == null ? null : Date.now() - scrollState.lastTapAt,
+        scrollAttempts: scrollState.attempts,
+      }) : locked;
+      if (decide) applyUnlock();
+      renderControls();
+    } catch (e) {}
+  }
+  function onScrollUnlocked() {
+    setStatus('Scrolling was locked on this page — unlocked');
+    if (uiState === 'panel') { renderControls(); return; }
+    if (uiState === 'hidden' && !entries.length) {
+      try {
+        buildUi();
+        if (!ui) return;
+        scrollState.noticeMode = true;
+        setUiState('pill');
+        if (shrinkTimer) clearTimeout(shrinkTimer);
+        shrinkTimer = setTimeout(function () {
+          scrollState.noticeMode = false;
+          if (uiState === 'pill' && !entries.length) setUiState('hidden');
+          else if (uiState === 'pill') setUiState('badge');
+          updateCapsule();
+        }, 3500);
+      } catch (e) {}
+    }
+  }
+  function startScrollWatch() {
+    if (!IS_TOP || scrollState.started) return;
+    scrollState.started = true;
+    try {
+      window.addEventListener('pointerdown', function (e) {
+        try {
+          var t = e.target;
+          if (t && t.closest && t.closest('a, button, input, select, textarea, [role="button"]')) {
+            scrollState.lastTapAt = Date.now();
+          }
+        } catch (err) {}
+      }, true);
+      var attempt = function () {
+        if (scrollState.locked && !scrollState.unlocked) {
+          scrollState.attempts += 1;
+          checkScrollLock('scroll-intent');
+        }
+      };
+      window.addEventListener('wheel', attempt, { passive: true, capture: true });
+      window.addEventListener('touchmove', attempt, { passive: true, capture: true });
+      window.addEventListener('keydown', function (e) {
+        if (e.key === 'PageDown' || e.key === 'ArrowDown' || e.key === ' ') attempt();
+      }, true);
+      var debounce = null;
+      var mo = new MutationObserver(function () {
+        if (scrollState.applying) return;
+        if (debounce) clearTimeout(debounce);
+        debounce = setTimeout(function () { checkScrollLock('mutation'); }, 150);
+      });
+      var observe = function () {
+        try {
+          if (document.documentElement) mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+          if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+        } catch (e) {}
+      };
+      observe();
+      document.addEventListener('DOMContentLoaded', function () { observe(); checkScrollLock('dom'); });
+      [400, 1200, 3000, 6000, 10000, 15000].forEach(function (ms) {
+        setTimeout(function () { observe(); checkScrollLock('timed'); }, ms);
+      });
+    } catch (e) {}
   }
 
   /* ---------------- update checker (v1.2.0, top frame) ---------------- */
@@ -1034,6 +1229,14 @@
   function updateCapsule() {
     if (!ui) return;
     var n = entries.length;
+    if (scrollState.noticeMode && !n) {
+      ui.capTitle.textContent = 'Scroll unlocked';
+      ui.capSub.textContent = 'This site had locked scrolling';
+      ui.capCount.classList.add('hidden');
+      ui.capsule.setAttribute('aria-label', 'Scroll unlocked. Show details');
+      return;
+    }
+    ui.capCount.classList.remove('hidden');
     ui.capTitle.textContent = n === 1 ? 'Popup blocked' : 'Popups blocked';
     ui.capSub.textContent = SETTINGS.seenFirstBlock ? '' : 'Tap to see what was blocked';
     if (ui.capCount.textContent !== String(n)) {
@@ -1070,6 +1273,7 @@
         document.addEventListener('DOMContentLoaded', function () { onNewBlock(entry); }, { once: true });
         return;
       }
+      scrollState.noticeMode = false;
       var host = hostOf(entry.url);
       var now = Date.now();
       recentBlockTimes = recentBlockTimes.filter(function (t) { return now - t < 2000; });
@@ -1225,6 +1429,62 @@
         group.appendChild(overrideSegWrap);
         box.appendChild(group);
       }
+
+      var scrollLabel = el('div', 'seclabel', 'Scrolling');
+      scrollLabel.style.marginTop = '14px';
+      box.appendChild(scrollLabel);
+      box.appendChild(segControl([
+        { value: 'auto', label: 'Auto' },
+        { value: 'always', label: 'Always' },
+        { value: 'off', label: 'Off' },
+      ], SETTINGS.scrollUnlock || 'auto', function (v) {
+        SETTINGS.scrollUnlock = v;
+        saveSettings(); pushConfig(); checkScrollLock('mode-change'); renderControls();
+        setStatus(v === 'off' ? 'Scroll locks will be left alone'
+          : v === 'always' ? 'Every scroll lock will be removed'
+          : 'Paywall-style scroll locks will be removed');
+      }, 'Scroll unlock'));
+      var scrollGroup = el('div', 'groupbox');
+      scrollGroup.style.marginTop = '8px';
+      var scrollRow = el('div', 'rowline');
+      var scrollGrow = el('div', 'grow');
+      var offSite = SETTINGS.scrollOffSites && SETTINGS.scrollOffSites.indexOf(HOST) !== -1;
+      scrollGrow.appendChild(el('div', 'rowtitle',
+        scrollState.unlocked ? 'Scrolling unlocked on this page'
+          : scrollState.locked ? 'This page is locking scrolling'
+          : 'No scroll lock on this page'));
+      scrollGrow.appendChild(el('div', 'rowsub',
+        offSite ? 'You chose to keep the lock on this site'
+          : (SETTINGS.scrollUnlock === 'off' ? 'Scroll unlock is off'
+            : 'Menus you open keep their lock until you try to scroll')));
+      scrollRow.appendChild(scrollGrow);
+      if (HOST && scrollState.unlocked && !offSite) {
+        var keepBtn = el('button', 'textbtn', 'Keep Locked Here');
+        keepBtn.addEventListener('click', function () {
+          if (!SETTINGS.scrollOffSites) SETTINGS.scrollOffSites = [];
+          if (SETTINGS.scrollOffSites.indexOf(HOST) === -1) SETTINGS.scrollOffSites.push(HOST);
+          saveSettings(); pushConfig(); removeUnlock(); checkScrollLock('keep-locked'); renderControls();
+          setStatus('Scroll lock restored on ' + HOST);
+        });
+        scrollRow.appendChild(keepBtn);
+      } else if (HOST && offSite) {
+        var unlockBtn = el('button', 'textbtn', 'Unlock Here');
+        unlockBtn.addEventListener('click', function () {
+          SETTINGS.scrollOffSites = SETTINGS.scrollOffSites.filter(function (h) { return h !== HOST; });
+          saveSettings(); pushConfig(); scrollState.attempts = 2; checkScrollLock('unlock-here'); renderControls();
+        });
+        scrollRow.appendChild(unlockBtn);
+      } else if (scrollState.locked && !scrollState.unlocked) {
+        var nowBtn = el('button', 'textbtn', 'Unlock Now');
+        nowBtn.addEventListener('click', function () {
+          scrollState.attempts = 2;
+          checkScrollLock('manual');
+          renderControls();
+        });
+        scrollRow.appendChild(nowBtn);
+      }
+      scrollGroup.appendChild(scrollRow);
+      box.appendChild(scrollGroup);
       updateCapsule();
     } catch (e) { /* fail-open */ }
   }
@@ -1440,5 +1700,6 @@
     }
   }
 
+  startScrollWatch();
   loadSettings();
 })();

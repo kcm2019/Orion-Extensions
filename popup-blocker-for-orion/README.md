@@ -1,4 +1,43 @@
-# Popup Blocker for Orion — v1.4.0
+# Popup Blocker for Orion — v1.5.0
+
+## What's new in v1.5.0 — scroll unlock
+
+Websites lock scrolling behind paywalls and consent walls
+(`overflow: hidden` on html/body, fixed-body tricks, lock
+classes, and JS `wheel`/`touchmove` preventDefault handlers).
+v1.5 removes those locks so the page scrolls again:
+
+- **Auto (default)** — unlocks locks present at/near load
+  (the paywall pattern) and any lock you try to scroll against
+  twice. A lock that appears right after your tap — a menu or
+  modal you opened — is left alone until you try to scroll.
+  Pages that fit the screen (app shells) are never touched.
+- **Always** — every lock is removed immediately.
+- **Off** — locks are left exactly as the site made them.
+- The page hook forces root-level (`window`/`document`/body)
+  `wheel`/`touchmove` handlers passive, so JS scroll locks
+  cannot preventDefault scrolling; element handlers (maps,
+  carousels) are untouched. CSS locks are overridden with an
+  `!important` sheet plus inline-style and lock-class cleanup,
+  re-applied by a mutation observer when the site re-locks.
+  The fixed-body negative-top trick restores your reading
+  position instead of jumping to the top.
+- A quiet "Scroll unlocked" capsule confirms it once per page;
+  the panel shows the lock state with **Keep Locked Here**
+  (per-site opt-out) / **Unlock Now**. The Auto/Always/Off
+  control is in the panel, toolbar popup, and Settings.
+- Note: unlocking restores scrolling; it does not remove the
+  paywall overlay itself or load article text the site never
+  sent. Pair with an element blocker for the overlay.
+- The example Verge article did not reproduce a lock in an
+  anonymous desktop session (metered paywalls are session/
+  region dependent), so this is built against the standard
+  lock mechanisms and needs an on-device check where the lock
+  actually appears.
+
+Remove the old version in Orion before installing v1.5.
+
+---
 
 ## What's new in v1.4.0 — Apple-style usability, visuals, motion
 

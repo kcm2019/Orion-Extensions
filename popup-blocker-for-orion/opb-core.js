@@ -21,6 +21,8 @@ var OpbCore = (function () {
       siteModes: {},   // host -> 'strict' | 'smart' (absent = follow global)
       tempAllow: {},   // host -> expiry epoch ms
       seenFirstBlock: false,
+      scrollUnlock: 'auto', // 'auto' | 'always' | 'off'
+      scrollOffSites: [],   // hosts where the user said keep the lock
     };
   }
 
@@ -50,6 +52,14 @@ var OpbCore = (function () {
       });
     }
     s.seenFirstBlock = !!src.seenFirstBlock;
+    if (src.scrollUnlock === 'auto' || src.scrollUnlock === 'always' || src.scrollUnlock === 'off') {
+      s.scrollUnlock = src.scrollUnlock;
+    }
+    if (Array.isArray(src.scrollOffSites)) {
+      src.scrollOffSites.forEach(function (h) {
+        if (typeof h === 'string' && h && s.scrollOffSites.indexOf(h) === -1) s.scrollOffSites.push(h);
+      });
+    }
     return s;
   }
 
@@ -234,8 +244,45 @@ var OpbCore = (function () {
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
 
+  /* ---------------- scroll unlock (v1.5) ---------------- */
+  var LOCK_CLASSES = ['modal-open', 'no-scroll', 'noscroll', 'overflow-hidden',
+    'scroll-locked', 'scroll-lock', 'has-modal', 'dialog-open', 'locked',
+    'freeze', 'frozen', 'body-lock', 'lock-scroll', 'stop-scrolling'];
+
+  // Is this computed-style snapshot a scroll lock?
+  function isLockStyle(cs) {
+    if (!cs) return false;
+    var oy = String(cs.overflowY || cs.overflow || '').toLowerCase();
+    var ox = String(cs.overflowX || '').toLowerCase();
+    if (oy === 'hidden' || oy === 'clip') return true;
+    if (String(cs.position || '').toLowerCase() === 'fixed' && oy !== 'auto' && oy !== 'scroll') return true;
+    if (String(cs.touchAction || '').toLowerCase() === 'none' && (oy === 'hidden' || ox === 'hidden')) return true;
+    return false;
+  }
+
+  // Decision: unlock now?
+  // ctx: { mode, offSite, lockPresent, pageTaller, msSinceLoad,
+  //        msSinceInteractiveTap, scrollAttempts }
+  function shouldUnlock(ctx) {
+    if (!ctx.lockPresent) return false;
+    if (ctx.mode === 'off' || ctx.offSite) return false;
+    if (!ctx.pageTaller) return false; // app shells / fits screen: leave it
+    if (ctx.mode === 'always') return true;
+    // Auto: user scroll intent always wins.
+    if (ctx.scrollAttempts >= 2) return true;
+    // Lock present at/near load = paywall/consent pattern.
+    if (ctx.msSinceLoad < 10000) return true;
+    // Lock appearing right after a tap is probably a menu/modal
+    // the user opened; leave it until they try to scroll.
+    if (ctx.msSinceInteractiveTap != null && ctx.msSinceInteractiveTap < 2000) return false;
+    return true;
+  }
+
   return {
     HISTORY_CAP: HISTORY_CAP,
+    LOCK_CLASSES: LOCK_CLASSES,
+    isLockStyle: isLockStyle,
+    shouldUnlock: shouldUnlock,
     TEMP_ALLOW_MINUTES: TEMP_ALLOW_MINUTES,
     defaultSettings: defaultSettings,
     normalizeSettings: normalizeSettings,

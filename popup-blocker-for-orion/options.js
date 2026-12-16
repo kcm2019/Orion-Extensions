@@ -84,6 +84,19 @@
       ? 'Smart allows popups from your own tap on a link or button. Popunders from taps on the page itself are still blocked.'
       : 'Strict blocks every popup, including ones from your own tap. You can still open any blocked popup from the panel.';
 
+    seg($('scrollSeg'), [
+      { value: 'auto', label: 'Auto' },
+      { value: 'always', label: 'Always' },
+      { value: 'off', label: 'Off' },
+    ], SETTINGS.scrollUnlock || 'auto', function (v) {
+      SETTINGS.scrollUnlock = v; save(); render();
+    });
+    $('scrollHint').textContent = (SETTINGS.scrollUnlock || 'auto') === 'off'
+      ? 'Scroll locks are left alone.'
+      : (SETTINGS.scrollUnlock === 'always'
+        ? 'Every scroll lock is removed, including menus.'
+        : 'Paywall-style scroll locks are removed. Menus you open keep theirs until you try to scroll.');
+
     // Allowlist (searchable)
     var allowCard = $('allowCard');
     allowCard.innerHTML = '';

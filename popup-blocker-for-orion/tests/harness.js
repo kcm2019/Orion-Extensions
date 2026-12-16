@@ -814,5 +814,77 @@ const blankAnchor = {
     console.log('PASS 39 core history stats + search');
   }
 
-  console.log('ALL 39 TESTS PASS');
+  // 40. v1.5 core: scroll-lock style detection
+  {
+    assert.strictEqual(Core.isLockStyle({ overflowY: 'hidden' }), true);
+    assert.strictEqual(Core.isLockStyle({ overflow: 'clip' }), true);
+    assert.strictEqual(Core.isLockStyle({ position: 'fixed', overflowY: 'visible' }), true);
+    assert.strictEqual(Core.isLockStyle({ position: 'fixed', overflowY: 'auto' }), false);
+    assert.strictEqual(Core.isLockStyle({ overflowY: 'visible', position: 'static' }), false);
+    assert.strictEqual(Core.isLockStyle(null), false);
+    console.log('PASS 40 core scroll-lock detection');
+  }
+
+  // 41. v1.5 core: unlock decision (auto/always/off, intent, modal grace)
+  {
+    const base = { mode: 'auto', offSite: false, lockPresent: true, pageTaller: true,
+      msSinceLoad: 30000, msSinceInteractiveTap: null, scrollAttempts: 0 };
+    assert.strictEqual(Core.shouldUnlock({ ...base, msSinceLoad: 2000 }), true, 'lock at load unlocks');
+    assert.strictEqual(Core.shouldUnlock({ ...base, msSinceInteractiveTap: 500 }), false, 'fresh modal lock left alone');
+    assert.strictEqual(Core.shouldUnlock({ ...base, msSinceInteractiveTap: 500, scrollAttempts: 2 }), true, 'scroll intent wins');
+    assert.strictEqual(Core.shouldUnlock({ ...base, mode: 'always', msSinceInteractiveTap: 100 }), true);
+    assert.strictEqual(Core.shouldUnlock({ ...base, mode: 'off', msSinceLoad: 0, scrollAttempts: 9 }), false);
+    assert.strictEqual(Core.shouldUnlock({ ...base, offSite: true, msSinceLoad: 0 }), false);
+    assert.strictEqual(Core.shouldUnlock({ ...base, pageTaller: false, msSinceLoad: 0 }), false, 'app shell left alone');
+    assert.strictEqual(Core.shouldUnlock({ ...base, lockPresent: false }), false);
+    const s = Core.normalizeSettings({ scrollUnlock: 'always', scrollOffSites: ['a.com', 'a.com', 7] }, null);
+    assert.strictEqual(s.scrollUnlock, 'always');
+    assert.deepStrictEqual(s.scrollOffSites, ['a.com']);
+    assert.strictEqual(Core.normalizeSettings({}, null).scrollUnlock, 'auto', 'default auto');
+    console.log('PASS 41 core unlock decision + settings');
+  }
+
+  // 42. v1.5 hook: root wheel/touchmove handlers forced passive, element ones untouched
+  {
+    const registrations = [];
+    function FakeET() {}
+    FakeET.prototype.addEventListener = function (type, fn, opts) {
+      registrations.push({ target: this, type, opts });
+    };
+    FakeET.prototype.dispatchEvent = function () { return true; };
+    function FakeHE() {}
+    FakeHE.prototype.click = function () {};
+    function FakeForm() {}
+    FakeForm.prototype.submit = function () {};
+    const docListeners = {};
+    const windowStub = {
+      location: { href: 'https://example.com/' }, navigator: {},
+      innerWidth: 1000, innerHeight: 800,
+      HTMLElement: FakeHE, HTMLFormElement: FakeForm, EventTarget: FakeET,
+      open: function () { return null; },
+      postMessage: function () {},
+      addEventListener: function (t, fn) { (docListeners[t] ||= []).push(fn); },
+    };
+    const documentStub = {
+      addEventListener: function () {},
+      querySelectorAll: function () { return []; },
+      querySelector: function () { return null; },
+    };
+    const sandbox = { console, URL, Date, Proxy, window: windowStub, document: documentStub,
+      HTMLElement: FakeHE, HTMLFormElement: FakeForm, EventTarget: FakeET,
+      setInterval: () => 1, clearInterval: () => {} };
+    vm.createContext(sandbox);
+    vm.runInContext(hookSrc, sandbox);
+    const body = Object.create(FakeET.prototype); body.tagName = 'BODY';
+    const div = Object.create(FakeET.prototype); div.tagName = 'DIV';
+    body.addEventListener('touchmove', function () {}, { passive: false });
+    div.addEventListener('touchmove', function () {}, { passive: false });
+    body.addEventListener('click', function () {}, { passive: false });
+    assert.strictEqual(registrations[0].opts.passive, true, 'body touchmove forced passive');
+    assert.strictEqual(registrations[1].opts.passive, false, 'element handler untouched');
+    assert.strictEqual(registrations[2].opts.passive, false, 'click untouched');
+    console.log('PASS 42 hook forces root scroll handlers passive');
+  }
+
+  console.log('ALL 42 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

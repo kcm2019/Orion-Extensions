@@ -1,5 +1,5 @@
 'use strict';
-/* Popup Blocker for Orion — page-world hook (v1.3.0)
+/* Popup Blocker for Orion — page-world hook (v1.5.0)
  *
  * v1.3 — built from a live reproduction on atlantic.bz
  * (Dec 1, 2026): a click on a plain paragraph of text opened a
@@ -51,7 +51,7 @@ function opbInstaller() {
   window.__opbHooked = true;
 
   var INSTALLER_SRC = '(' + opbInstaller.toString() + ')();';
-  var config = { mode: 'strict', allowSite: false };
+  var config = { mode: 'strict', allowSite: false, scrollUnlock: 'auto' };
   var seq = 0;
   var lastGestureAt = 0;
   var lastGestureInteractive = false;
@@ -59,6 +59,42 @@ function opbInstaller() {
   var allowNext = null; // { url, expires }
   var lastDown = null; // { el, href, time } for the href-swap guard
   var knownFrames = []; // child windows we forward config to
+
+  /* ---------------- v1.5 scroll-lock: passive scroll handlers ----------------
+   * Some locks are JS, not CSS: a non-passive wheel/touchmove
+   * handler on window/document/body that preventDefault()s every
+   * scroll attempt. Forcing those registrations passive makes
+   * preventDefault a no-op for scrolling while the handler still
+   * runs. Element-level handlers (maps, canvases, carousels) are
+   * untouched. Gated by the scrollUnlock setting; default 'auto'
+   * until config arrives, so handlers registered at parse time
+   * are covered. */
+  try {
+    var ET0 = window.EventTarget || (typeof EventTarget !== 'undefined' ? EventTarget : null);
+    if (ET0 && ET0.prototype && typeof ET0.prototype.addEventListener === 'function') {
+      var nativeAdd = ET0.prototype.addEventListener;
+      ET0.prototype.addEventListener = function (type, listener, options) {
+        try {
+          if (config.scrollUnlock !== 'off' &&
+              (type === 'wheel' || type === 'touchmove' || type === 'mousewheel')) {
+            var isRoot = this === window || this === document ||
+              (this && (this.tagName === 'BODY' || this.tagName === 'HTML'));
+            if (isRoot) {
+              if (options == null || typeof options === 'boolean') {
+                options = { capture: !!options, passive: true };
+              } else if (typeof options === 'object' && !options.passive) {
+                var copy = {};
+                for (var k in options) copy[k] = options[k];
+                copy.passive = true;
+                options = copy;
+              }
+            }
+          }
+        } catch (e) {}
+        return nativeAdd.apply(this, [type, listener, options]);
+      };
+    }
+  } catch (e) {}
 
   function resolve(raw) {
     if (raw == null || raw === '') return 'about:blank';
@@ -564,6 +600,7 @@ function opbInstaller() {
       win.postMessage({
         __opb: true, from: 'content', type: 'config',
         mode: config.mode, allowSite: config.allowSite,
+        scrollUnlock: config.scrollUnlock,
       }, '*');
     } catch (e) {}
   }
@@ -581,6 +618,9 @@ function opbInstaller() {
     if (d.type === 'config') {
       if (d.mode === 'smart' || d.mode === 'strict') config.mode = d.mode;
       config.allowSite = !!d.allowSite;
+      if (d.scrollUnlock === 'auto' || d.scrollUnlock === 'always' || d.scrollUnlock === 'off') {
+        config.scrollUnlock = d.scrollUnlock;
+      }
       // Keep replicated frames in step.
       for (var i = 0; i < knownFrames.length; i++) sendConfigTo(knownFrames[i]);
     } else if (d.type === 'open-now') {

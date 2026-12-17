@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.41.0');
+    assert.strictEqual(mf.version, '2.42.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1682,7 +1682,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.42.0', update_link: 'https://example.com/yt-2.42.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.43.0', update_link: 'https://example.com/yt-2.43.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1696,7 +1696,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.42.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.43.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1713,7 +1713,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.41.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.42.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2616,5 +2616,106 @@ const okFetch = (env) => (u) => {
     console.log('PASS 93 watch page: mobile layer fully inert');
   }
 
-  console.log('ALL 84 TESTS PASS');
+  // 94. v2.42 Firefox PiP: no WebKit presentation API ->
+  // standard requestPictureInPicture / exitPictureInPicture.
+  {
+    const video = makeVideo();
+    video.webkitSetPresentationMode = undefined;
+    video.webkitSupportsPresentationMode = undefined;
+    let pipRequests = 0;
+    video.requestPictureInPicture = () => { pipRequests++; return Promise.resolve(); };
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    let pipExits = 0;
+    env.sandbox.document.exitPictureInPicture = () => { pipExits++; return Promise.resolve(); };
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    AUI.pipBtn.click();
+    assert.strictEqual(pipRequests, 1, 'PiP button uses the standard API in Firefox');
+    env.sandbox.document.pictureInPictureElement = video;
+    AUI.pipBtn.click();
+    assert.strictEqual(pipExits, 1, 'second press exits PiP via the standard API');
+    console.log('PASS 94 PiP: standard API fallback (Firefox)');
+  }
+
+  // 95. v2.42 click-to-pause: mouse click anywhere toggles
+  // playback; touch tap keeps the UI-only rule.
+  {
+    const video = makeVideo();
+    video.paused = false;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    const videoTap = { closest: (sel) => (sel.includes('#movie_player') ? {} : null) };
+    const fire = (type, pointerType) => {
+      const ev = {
+        target: videoTap, clientX: 100, clientY: 100, pointerType,
+        stopPropagation() {}, preventDefault() {}, stopImmediatePropagation() {},
+      };
+      (env.listeners[type] || []).forEach((fn) => fn(ev));
+    };
+    AUI.visible = true; AUI.shownAt = Date.now() - 10000;
+    fire('pointerdown', 'mouse');
+    fire('click', 'mouse');
+    assert.strictEqual(video.paused, true, 'mouse click off-centre pauses');
+    fire('pointerdown', 'mouse');
+    fire('click', 'mouse');
+    assert.strictEqual(video.paused, false, 'second mouse click resumes');
+    AUI.visible = true; AUI.shownAt = Date.now() - 10000;
+    fire('pointerdown', 'touch');
+    fire('click', 'touch');
+    assert.strictEqual(video.paused, false, 'touch tap does NOT pause (UI-only rule)');
+    console.log('PASS 95 click-to-pause: mouse yes, touch no');
+  }
+
+  // 96. v2.42 fullscreen: no webkitEnterFullscreen ->
+  // standard requestFullscreen on the player container.
+  {
+    const video = makeVideo();
+    video.webkitEnterFullscreen = undefined;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    let fsRequests = 0;
+    env.player.requestFullscreen = () => { fsRequests++; return Promise.resolve(); };
+    AUI.fsBtn.click();
+    assert.strictEqual(fsRequests, 1, 'fullscreen button uses the standard API in Firefox');
+    console.log('PASS 96 fullscreen: standard API fallback (Firefox)');
+  }
+
+  // 97. v2.42 scrub hover preview + hover CSS.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    const move = (pointerType) => {
+      (AUI.scrub._ls.pointermove || []).forEach((fn) =>
+        fn({ pointerType, clientX: 100, preventDefault() {}, stopPropagation() {} }));
+    };
+    move('touch');
+    assert.notStrictEqual(AUI.scrubBubble.style.display, 'flex',
+      'touch hover does not show the preview');
+    move('mouse');
+    assert.strictEqual(AUI.scrubBubble.style.display, 'flex',
+      'mouse hover shows the timeline preview bubble');
+    (AUI.scrub._ls.pointerleave || []).forEach((fn) => fn({}));
+    assert.strictEqual(AUI.scrubBubble.style.display, 'none',
+      'leaving the timeline hides the preview');
+    const css = fs.readFileSync(__dirname + '/../player.css', 'utf8');
+    assert.ok(css.includes('@media (hover: hover) and (pointer: fine)'),
+      'hover styles gated to hover-capable pointers');
+    assert.ok(css.includes('#ytnf-apple button:hover'), 'buttons react on hover');
+    assert.ok(css.includes('.ytnf-scrub:hover .ytnf-track'), 'timeline thickens on hover');
+    console.log('PASS 97 scrub hover preview + hover CSS');
+  }
+
+  console.log('ALL 88 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

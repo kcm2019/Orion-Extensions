@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.41.0';
+  var VERSION = '2.42.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -971,6 +971,9 @@
   var fsForceTimers = [];
   var lastFsExitAt = 0; // v2.21.1: an exit after an activation kills the escalation
   function fsIsFullscreen(video) {
+    try {
+      if (document.fullscreenElement) return true;
+    } catch (e) {}
     if (!video) return false;
     try {
       return !!video.webkitDisplayingFullscreen ||
@@ -1028,10 +1031,45 @@
     if (!video) return false;
     if (fsIsFullscreen(video)) {
       fsCancelForce();
-      try { video.webkitExitFullscreen(); } catch (e) {}
+      try {
+        if (video.webkitDisplayingFullscreen ||
+            video.webkitPresentationMode === 'fullscreen') {
+          video.webkitExitFullscreen();
+        } else if (document.fullscreenElement &&
+            typeof document.exitFullscreen === 'function') {
+          document.exitFullscreen();
+        }
+      } catch (e) {}
       return true;
     }
-    if (typeof video.webkitEnterFullscreen !== 'function') return false;
+    if (typeof video.webkitEnterFullscreen !== 'function') {
+      // v2.42 (Kurt, Firefox): no WebKit presentation API —
+      // use the standard Fullscreen API on the player
+      // container, so our overlay (inside #movie_player)
+      // comes along, exactly like YouTube's own button.
+      var player = findPlayer();
+      var target = (player && typeof player.requestFullscreen === 'function')
+        ? player
+        : (typeof video.requestFullscreen === 'function' ? video : null);
+      if (!target) return false;
+      var nowFs = Date.now();
+      if (nowFs - lastActivation < 500) return true;
+      lastActivation = nowFs;
+      try {
+        var p = target.requestFullscreen();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
+            log('requestFullscreen failed:', err && err.message);
+          });
+        }
+        log('requestFullscreen() called on ' +
+          (target === player ? 'player' : 'video'));
+      } catch (err) {
+        log('requestFullscreen threw:', err && err.message);
+        return false;
+      }
+      return true;
+    }
     var now = Date.now();
     if (now - lastActivation < 500) return true;
     lastActivation = now;
@@ -1100,6 +1138,15 @@
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
     }
   }, true);
+
+  document.addEventListener('fullscreenchange', function () {
+    var inFs = false;
+    try { inFs = !!document.fullscreenElement; } catch (e) {}
+    log('fullscreenchange -> ' + (inFs ? 'fullscreen' : 'inline'));
+    if (!inFs) lastFsExitAt = Date.now();
+    try { applyOverlayScale(); } catch (e) {}
+    try { if (AUI.root) showUI(); } catch (e) {}
+  });
 
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'f' && e.key !== 'F') return;
@@ -2467,6 +2514,53 @@
     }
   }
 
+  // v2.42 (Kurt, Firefox): PiP through whichever API the
+  // browser has — Safari's presentation mode on iOS/macOS,
+  // the standard requestPictureInPicture elsewhere
+  // (Firefox desktop). State checks cover both, so PiP
+  // started from Firefox's own button is recognised too.
+  function pipActive(v) {
+    try {
+      return !!v && (document.pictureInPictureElement === v ||
+        v.webkitPresentationMode === 'picture-in-picture');
+    } catch (e) { return false; }
+  }
+  function pipSupported(v) {
+    if (!v) return false;
+    if (typeof v.webkitSetPresentationMode === 'function') {
+      return typeof v.webkitSupportsPresentationMode !== 'function' ||
+        v.webkitSupportsPresentationMode('picture-in-picture');
+    }
+    return typeof v.requestPictureInPicture === 'function';
+  }
+  function pipEnter(v) {
+    if (v.disablePictureInPicture) {
+      try { v.removeAttribute('disablepictureinpicture'); } catch (e) {}
+      try { v.disablePictureInPicture = false; } catch (e) {}
+    }
+    if (typeof v.webkitSetPresentationMode === 'function') {
+      v.webkitSetPresentationMode('picture-in-picture');
+    } else if (typeof v.requestPictureInPicture === 'function') {
+      var p = v.requestPictureInPicture();
+      if (p && typeof p.catch === 'function') {
+        p.catch(function (err) {
+          log('PiP request failed:', err && err.message);
+          showToast('Picture in Picture failed');
+        });
+      }
+    }
+  }
+  function pipExit(v) {
+    if (v && typeof v.webkitSetPresentationMode === 'function' &&
+        v.webkitPresentationMode === 'picture-in-picture') {
+      v.webkitSetPresentationMode('inline');
+    } else if (document.pictureInPictureElement &&
+        typeof document.exitPictureInPicture === 'function') {
+      var p = document.exitPictureInPicture();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    }
+  }
+
   function togglePiP() {
     // MANUAL PiP only — a deliberate tap on this button. This is
     // not the removed auto-PiP (feature F): nothing here fires on
@@ -2476,20 +2570,12 @@
     var v = syncVideo();
     if (!v) { showToast('No video yet'); return; }
     try {
-      if (typeof v.webkitSetPresentationMode !== 'function' ||
-        (typeof v.webkitSupportsPresentationMode === 'function' &&
-          !v.webkitSupportsPresentationMode('picture-in-picture'))) {
+      if (!pipSupported(v)) {
         showToast('Picture in Picture is not available for this video');
         return;
       }
-      if (v.disablePictureInPicture) {
-        try { v.removeAttribute('disablepictureinpicture'); } catch (e) {}
-        try { v.disablePictureInPicture = false; } catch (e) {}
-      }
-      var target = v.webkitPresentationMode === 'picture-in-picture'
-        ? 'inline' : 'picture-in-picture';
-      v.webkitSetPresentationMode(target);
-      log('manual PiP toggle -> ' + target);
+      if (pipActive(v)) { pipExit(v); log('manual PiP toggle -> inline'); }
+      else { pipEnter(v); log('manual PiP toggle -> picture-in-picture'); }
     } catch (e) { showToast('Picture in Picture failed'); }
   }
 
@@ -2530,17 +2616,11 @@
     try { if (document.hidden) return; } catch (e) {}
     if (v.paused || v.ended) return;
     if (v.webkitDisplayingFullscreen) return;
-    if (v.webkitPresentationMode === 'picture-in-picture') return;
+    if (pipActive(v)) return;
     if (AUI.compact) return;
-    if (typeof v.webkitSetPresentationMode !== 'function') return;
-    if (typeof v.webkitSupportsPresentationMode === 'function' &&
-      !v.webkitSupportsPresentationMode('picture-in-picture')) return;
-    if (v.disablePictureInPicture) {
-      try { v.removeAttribute('disablepictureinpicture'); } catch (e) {}
-      try { v.disablePictureInPicture = false; } catch (e) {}
-    }
+    if (!pipSupported(v)) return;
     try {
-      v.webkitSetPresentationMode('picture-in-picture');
+      pipEnter(v);
       log('auto-PiP: player scrolled halfway out of view');
     } catch (e) {}
   }
@@ -2684,11 +2764,18 @@
       applyChromeState(el, vis);
     });
   }
+  function finePointer() {
+    try {
+      return !!(window.matchMedia &&
+        window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+    } catch (e) { return false; }
+  }
   function showUI() {
     if (!AUI.root) return;
     if (!AUI.visible) AUI.shownAt = Date.now();
     AUI.visible = true;
     AUI.lastActivity = Date.now();
+    try { if (AUI.player && AUI.player.style) AUI.player.style.cursor = ''; } catch (e) {}
     setChrome(true);
     updateTransport();
     scheduleHide();
@@ -2708,6 +2795,13 @@
     AUI.visible = false;
     closePanel();
     setChrome(false);
+    // v2.42 (pick C): with a mouse, the cursor hides with
+    // the chrome and returns on the next move (showUI).
+    try {
+      if (finePointer() && AUI.player && AUI.player.style) {
+        AUI.player.style.cursor = 'none';
+      }
+    } catch (e) {}
   }
   function scheduleHide() {
     if (AUI.hideTimer) { clearTimeout(AUI.hideTimer); AUI.hideTimer = null; }
@@ -2750,6 +2844,14 @@
     wireSpeed(v);
     wireEnded(v);
     v.addEventListener('timeupdate', updateTransport);
+    v.addEventListener('enterpictureinpicture', function () {
+      log('PiP entered (standard API)');
+      updateTransport();
+    });
+    v.addEventListener('leavepictureinpicture', function () {
+      log('PiP left (standard API)');
+      updateTransport();
+    });
     v.addEventListener('play', function () {
       updateTransport(); AUI.lastActivity = Date.now(); scheduleHide();
       if (LB.id && CAP.videoId === LB.id) LB.sawPlay = true;
@@ -3894,26 +3996,19 @@
   }
 
   /* ---------------- scrubbing (Apple-style drag) ---------------- */
-  function scrubTo(clientX, final) {
+  // v2.42 (Kurt, Firefox/desktop): the scrub bubble —
+  // storyboard thumbnail + time + chapter — shared by the
+  // drag scrub and the mouse-hover preview.
+  function scrubPreviewAt(clientX, target, frac, rect) {
     var v = syncVideo();
-    if (!v || !AUI.scrub) return;
-    var rect = null;
-    try { rect = AUI.scrub.getBoundingClientRect(); } catch (e) {}
-    if (!rect || !rect.width) return;
-    AUI.scrubX = clientX;
-    var frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    if (!isFinite(v.duration) || v.duration <= 0) return;
-    var target = frac * v.duration;
-    // The bar follows the finger immediately (optimistic readout);
-    // the actual seek is throttled to ~90ms during the drag so a
-    // long swipe doesn't fire hundreds of seeks, with one exact
-    // final seek on release.
-    if (AUI.scrubFill) AUI.scrubFill.style.width = (frac * 100).toFixed(2) + '%';
-    if (AUI.scrubKnob) AUI.scrubKnob.style.left = (frac * 100).toFixed(2) + '%';
-    if (AUI.hairFill) AUI.hairFill.style.width = (frac * 100).toFixed(2) + '%';
-    if (AUI.tElapsed) AUI.tElapsed.textContent = fmtTime(target);
-    if (AUI.tRemain) AUI.tRemain.textContent = '-' + fmtTime(v.duration - target);
-    if (AUI.scrubBubble) {
+    if (!v || !AUI.scrubBubble) return;
+    if (target == null) {
+      if (!rect) { try { rect = AUI.scrub.getBoundingClientRect(); } catch (e) {} }
+      if (!rect || !rect.width) return;
+      frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      if (!isFinite(v.duration) || v.duration <= 0) return;
+      target = frac * v.duration;
+    }
       var delta = target - (v.currentTime || 0);
       var ch = chapterAt(target);
       if (AUI.scrubBubbleText) {
@@ -3943,7 +4038,28 @@
       var half = thumbShown ? 86 : 42;
       AUI.scrubBubble.style.left =
         Math.min(rect.width - half, Math.max(half, frac * rect.width)) + 'px';
-    }
+  }
+
+  function scrubTo(clientX, final) {
+    var v = syncVideo();
+    if (!v || !AUI.scrub) return;
+    var rect = null;
+    try { rect = AUI.scrub.getBoundingClientRect(); } catch (e) {}
+    if (!rect || !rect.width) return;
+    AUI.scrubX = clientX;
+    var frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    if (!isFinite(v.duration) || v.duration <= 0) return;
+    var target = frac * v.duration;
+    // The bar follows the finger immediately (optimistic readout);
+    // the actual seek is throttled to ~90ms during the drag so a
+    // long swipe doesn't fire hundreds of seeks, with one exact
+    // final seek on release.
+    if (AUI.scrubFill) AUI.scrubFill.style.width = (frac * 100).toFixed(2) + '%';
+    if (AUI.scrubKnob) AUI.scrubKnob.style.left = (frac * 100).toFixed(2) + '%';
+    if (AUI.hairFill) AUI.hairFill.style.width = (frac * 100).toFixed(2) + '%';
+    if (AUI.tElapsed) AUI.tElapsed.textContent = fmtTime(target);
+    if (AUI.tRemain) AUI.tRemain.textContent = '-' + fmtTime(v.duration - target);
+    scrubPreviewAt(clientX, target, frac, rect);
     var now = Date.now();
     if (final || !AUI.lastSeekAt || now - AUI.lastSeekAt >= 90) {
       AUI.lastSeekAt = now;
@@ -4317,14 +4433,17 @@
       tElapsed.textContent = '0:00';
       var scrub = document.createElement('div');
       scrub.dataset.act = 'scrub';
+      try { scrub.classList.add('ytnf-scrub'); } catch (err) {}
       scrub.style.cssText = 'position:relative;flex:1;height:44px;pointer-events:auto;touch-action:none;cursor:pointer;';
       var track = document.createElement('div');
+      try { track.classList.add('ytnf-track'); } catch (err) {}
       track.style.cssText = 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);height:5px;' +
         'border-radius:999px;background:rgba(255,255,255,.3);';
       var fill = document.createElement('div');
       fill.style.cssText = 'position:absolute;left:0;top:0;height:100%;width:0%;border-radius:999px;background:#fff;';
       track.appendChild(fill);
       var knob = document.createElement('div');
+      try { knob.classList.add('ytnf-knob'); } catch (err) {}
       knob.style.cssText = 'position:absolute;top:50%;left:0%;width:15px;height:15px;border-radius:50%;' +
         'background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.55);transform:translate(-50%,-50%);';
       scrub.appendChild(track); scrub.appendChild(knob);
@@ -4572,6 +4691,20 @@
          The document handlers register ONCE (they read AUI state at
          event time) — re-registering on every rebuild stacked
          duplicate handlers across navigations. */
+      // v2.42: mouse hover on the timeline shows the same
+      // preview bubble as a drag scrub (thumbnail + time),
+      // without seeking. Touch pointers never trigger it.
+      scrub.addEventListener('pointermove', function (e) {
+        if (AUI.scrubbing) return;
+        if (e && e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+        if (AUI.scrubBubble) AUI.scrubBubble.style.display = 'flex';
+        scrubPreviewAt(e.clientX);
+        AUI.lastActivity = Date.now();
+        scheduleHide();
+      });
+      scrub.addEventListener('pointerleave', function () {
+        if (!AUI.scrubbing && AUI.scrubBubble) AUI.scrubBubble.style.display = 'none';
+      });
       scrub.addEventListener('pointerdown', function (e) {
         try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
         var v = syncVideo(); if (!v) return;
@@ -4741,6 +4874,14 @@
     // "Tap Screen to Pause" re-enables the stock behaviour.)
     ['pointerdown', 'touchstart'].forEach(function (type) {
       document.addEventListener(type, function (e) {
+        // v2.42: remember what kind of pointer this is, so
+        // the click handler can tell a mouse click (pause,
+        // stock desktop behaviour) from a touch tap (UI
+        // toggle only, the standing rule).
+        try {
+          AUI.lastPointerType = (e && e.pointerType) ||
+            (type === 'touchstart' ? 'touch' : '');
+        } catch (err) {}
         if (PREFS.tapToPause) return;
         if (!AUI.root) return; // overlay not mounted: stock behaviour
         if (isVideoTapTarget(e && e.target)) {
@@ -4802,6 +4943,19 @@
         }
       }
       if (!isVideoTapTarget(e && e.target)) return;
+      // v2.42 (Kurt, Firefox/desktop): a MOUSE or PEN click
+      // anywhere on the video toggles play/pause, stock
+      // desktop behaviour. Touch taps keep the UI-only rule
+      // below. tapToPause on = stock YouTube owns it all.
+      if (!PREFS.tapToPause &&
+          (AUI.lastPointerType === 'mouse' || AUI.lastPointerType === 'pen')) {
+        e.__ytnfTap = true;
+        try { e.stopPropagation(); } catch (err) {}
+        try { e.preventDefault(); } catch (err) {}
+        togglePlayPause();
+        showUI();
+        return;
+      }
       // v2.11 (Kurt): with the UI hidden, a tap in the CENTRE of
       // the video — where the play/pause button would be — acts
       // as that button: it toggles playback (and brings the UI up

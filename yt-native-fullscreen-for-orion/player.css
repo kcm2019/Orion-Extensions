@@ -271,3 +271,33 @@
    live here — queue panel glass, description card,
    popup-menu glass, chip glass, light-mode twins —
    is REMOVED. Below the player is stock YouTube. */
+
+/* ---------- desktop hover (v2.42, Kurt — Firefox) ----------
+   Pronounced reactions, but ONLY where a real hover-capable
+   pointer exists: touch devices never see any of this. */
+@media (hover: hover) and (pointer: fine) {
+  #ytnf-apple button {
+    transition: transform .15s ease, filter .15s ease, box-shadow .15s ease;
+  }
+  #ytnf-apple button:hover {
+    transform: scale(1.08);
+    filter: brightness(1.3);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  }
+  #ytnf-apple button:active {
+    transform: scale(0.96);
+    filter: brightness(1.15);
+  }
+  #ytnf-apple .ytnf-scrub .ytnf-track {
+    transition: height .15s ease;
+  }
+  #ytnf-apple .ytnf-scrub:hover .ytnf-track {
+    height: 8px !important;
+  }
+  #ytnf-apple .ytnf-scrub .ytnf-knob {
+    transition: transform .15s ease;
+  }
+  #ytnf-apple .ytnf-scrub:hover .ytnf-knob {
+    transform: translate(-50%, -50%) scale(1.3) !important;
+  }
+}

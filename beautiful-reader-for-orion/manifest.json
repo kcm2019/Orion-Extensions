@@ -48,7 +48,7 @@
     "webRequestBlocking",
     "unlimitedStorage"
   ],
-  "version": "1.21.7",
+  "version": "1.21.8",
   "browser_action": {
     "default_title": "Beautiful Reader",
     "default_popup": "popup.html",
@@ -61,7 +61,8 @@
     "scripts": [
       "update-check.js",
       "br-background.js"
-    ]
+    ],
+    "persistent": false
   },
   "web_accessible_resources": [
     "br-page-hook.js",

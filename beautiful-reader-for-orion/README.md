@@ -1,4 +1,19 @@
-# Beautiful Reader for Orion — v1.21.7
+# Beautiful Reader for Orion — v1.21.8
+
+## What's new in v1.21.8
+
+Non-persistent background page: `background.persistent` is now
+explicitly `false`. Without it the MV2 default is a persistent
+background page, which WebKit rejects on iOS/iPadOS ("Invalid
+`persistent` manifest entry. A non-persistent background is
+required on iOS and iPadOS") — seen installing in Navi, Kurt's
+WKWebExtension browser. Both background scripts were already
+event-page safe: every listener (runtime.onConnect,
+runtime.onMessage, webRequest.onBeforeRequest) registers
+synchronously at top level, update-check state lives in
+storage, and its startup check is throttled. New suite
+test-manifest.js pins the manifest shape and version
+consistency.
 
 ## What's new in v1.21.7
 

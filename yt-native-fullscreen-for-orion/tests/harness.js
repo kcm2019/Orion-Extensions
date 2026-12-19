@@ -631,7 +631,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.42.0');
+    assert.strictEqual(mf.version, '2.43.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -968,8 +968,13 @@ const okFetch = (env) => (u) => {
     video2.currentTime = 150;
     (video2.listeners.timeupdate || []).forEach((fn) => fn());
     assert.strictEqual(AUI.tElapsed.textContent, '2:30', 'readouts follow the new element');
+    // v2.43 intent lock: the pause above was deliberate, so an
+    // external play on the new element is reverted, not synced.
     video2.paused = false;
     (video2.listeners.play || []).forEach((fn) => fn());
+    assert.strictEqual(video2.paused, true, 'external play after deliberate pause reverted');
+    playBtn.click();
+    assert.strictEqual(video2.paused, false, 'tap plays the new element');
     assert.strictEqual(playBtn.textContent, '❙❙', 'play state syncs from the new element');
     console.log('PASS 32 video element swap: pause + transport adopt the new element');
   }
@@ -1682,7 +1687,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.43.0', update_link: 'https://example.com/yt-2.43.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.44.0', update_link: 'https://example.com/yt-2.44.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1696,7 +1701,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.43.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.44.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1713,7 +1718,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.42.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.43.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2717,5 +2722,85 @@ const okFetch = (env) => (u) => {
     console.log('PASS 97 scrub hover preview + hover CSS');
   }
 
-  console.log('ALL 88 TESTS PASS');
+  // 98. v2.43 intent lock (Kurt): after a deliberate pause,
+  // an external play (iOS/YouTube re-asserting after a
+  // fullscreen swipe-exit) is reverted until the next tap.
+  {
+    const video = makeVideo();
+    video.paused = false;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    AUI.playBtn.click();
+    assert.strictEqual(video.paused, true, 'tap paused');
+    assert.strictEqual(env.sandbox.window.__ytnfIntent().state, 'paused');
+    video.paused = false; // external resume
+    (video.listeners.play || []).forEach((fn) => fn());
+    assert.strictEqual(video.paused, true, 'external play reverted to paused');
+    console.log('PASS 98 intent lock: paused stays paused');
+  }
+
+  // 99. Intent lock, other direction: deliberate play, then
+  // an external pause is reverted.
+  {
+    const video = makeVideo();
+    video.paused = true;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]),
+      initialPrefs: { autoPlayOnLoad: false, autoResume: false } });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    AUI.playBtn.click();
+    assert.strictEqual(video.paused, false, 'tap played');
+    video.paused = true; // external pause
+    (video.listeners.pause || []).forEach((fn) => fn());
+    assert.strictEqual(video.paused, false, 'external pause reverted to playing');
+    console.log('PASS 99 intent lock: playing stays playing');
+  }
+
+  // 100. The post-exit resume timer must not fight a pause
+  // tapped inside its window (half the reported fight).
+  {
+    const video = makeVideo();
+    video.paused = false;
+    video.currentTime = 50;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    (video.listeners.webkitendfullscreen || []).forEach((fn) => fn());
+    AUI.playBtn.click(); // deliberate pause right after exit
+    assert.strictEqual(video.paused, true, 'paused after exit');
+    await flush(); // resume timer fires here in the harness
+    assert.strictEqual(video.paused, true, 'resume timer did not override the tap');
+    console.log('PASS 100 exit resume timer respects deliberate pause');
+  }
+
+  // 101. Sleep timer pause is our own action — the lock
+  // must not fight it back to playing.
+  {
+    const video = makeVideo();
+    video.paused = true;
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]),
+      initialPrefs: { sleepDeadline: Date.now() + 30, sleepMinutes: 1,
+        autoPlayOnLoad: false, autoResume: false } });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    AUI.playBtn.click(); // intent: playing
+    assert.strictEqual(video.paused, false);
+    await flush(); // deadline passes; interval is a stub, tick manually
+    env.sandbox.window.__ytnfSleepTick();
+    assert.strictEqual(video.paused, true, 'sleep timer paused');
+    (video.listeners.pause || []).forEach((fn) => fn());
+    assert.strictEqual(video.paused, true, 'lock did not fight the sleep pause');
+    console.log('PASS 101 sleep timer not fought by intent lock');
+  }
+
+  console.log('ALL 92 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

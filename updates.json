@@ -210,6 +210,11 @@
           "version": "2.42.0",
           "update_link": "https://muse.ai/files/665768643292256/1167212836103989/qcwgaz787krm4wbbrh2l4f76/yt-native-fullscreen-orion-2.42.0.xpi",
           "update_info_url": "https://github.com/kcm2019/Orion-Extensions/tree/main/yt-native-fullscreen-for-orion"
+        },
+        {
+          "version": "2.43.0",
+          "update_link": "https://muse.ai/files/665768643292256/1750124196506045/hmyo8r33jjqaja8di1k0xp7y/yt-native-fullscreen-orion-2.43.0.xpi",
+          "update_info_url": "https://github.com/kcm2019/Orion-Extensions/tree/main/yt-native-fullscreen-for-orion"
         }
       ]
     },

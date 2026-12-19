@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.42.0';
+  var VERSION = '2.43.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -1149,6 +1149,19 @@
   });
 
   document.addEventListener('keydown', function (e) {
+    // v2.43: space / k are the user's play-pause tap on a
+    // keyboard — record the intent (YouTube performs the
+    // toggle itself) so the lock defends that state too.
+    if ((e.key === ' ' || e.key === 'k' || e.key === 'K') &&
+        !e.metaKey && !e.ctrlKey && !e.altKey) {
+      var kt = e.target;
+      if (!(kt && (kt.tagName === 'INPUT' || kt.tagName === 'TEXTAREA' ||
+          kt.isContentEditable))) {
+        var kv = syncVideo();
+        if (kv) setIntent(kv.paused || kv.ended ? 'playing' : 'paused');
+      }
+      return;
+    }
     if (e.key !== 'f' && e.key !== 'F') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
@@ -1701,6 +1714,7 @@
     airplayBtn: null, airplayWireless: false,
     gearPill: null, scrubTrack: null, scrubBubble: null,
     volScrubbing: false, lastPlayingAt: 0, resumeGuardUntil: 0, endedAt: 0,
+    intentState: null, intentUntil: 0, intentVideoId: null, intentFights: 0,
   };
 
   var MIN_VISIBLE_MS = 5000; // Kurt's rule: once up, the UI stays up at least 5s
@@ -2853,10 +2867,12 @@
       updateTransport();
     });
     v.addEventListener('play', function () {
+      intentEnforce(v, 'playing');
       updateTransport(); AUI.lastActivity = Date.now(); scheduleHide();
       if (LB.id && CAP.videoId === LB.id) LB.sawPlay = true;
     });
     v.addEventListener('pause', function () {
+      intentEnforce(v, 'paused');
       updateTransport(); showUI();
       // A pause the user asked for shortly after load (and after
       // playback actually started) cancels autoplay-on-load retries.
@@ -2926,6 +2942,7 @@
   function adoptVideo(v) {
     if (!v || v === CAP.video) return false;
     CAP.video = v;
+    clearIntent(); // v2.43: a new element is a new context
     wireTransport(v);
     enforceSpeed();
     // Per-video UI state: a settings page or panel left open for
@@ -3190,6 +3207,7 @@
     savePrefs();
     if (sleepInt) { clearInterval(sleepInt); sleepInt = null; }
     var v = syncVideo();
+    setIntent('paused');
     if (v) { try { v.pause(); } catch (e) {} }
     showToast('Sleep timer — playback paused', 2600);
     log('sleep timer fired');
@@ -4208,10 +4226,57 @@
     if (AUI.volBtn) AUI.volBtn.innerHTML = speakerSVG(muted ? 0 : vol);
   }
 
+  /* ---- intent lock (v2.43, Kurt) ----
+   * After a swipe-exit from native fullscreen, iOS/YouTube
+   * re-asserts its own play state and fights the tap: pause
+   * and it resumes, play and it re-pauses. Kurt's rule:
+   * only his tap changes play state. So every explicit
+   * play/pause tap (and the state at fullscreen/PiP exit)
+   * arms a 15s lock; any play/pause event that contradicts
+   * it from outside is reverted until his next tap. Our
+   * own programmatic actions (sleep timer, scrub release)
+   * set the intent themselves; ads, scrubbing, hold-to-2x,
+   * end-of-video, and video changes are never fought. */
+  function setIntent(state, ms) {
+    AUI.intentState = state;
+    AUI.intentUntil = Date.now() + (ms || 15000);
+    AUI.intentVideoId = CAP.videoId;
+    AUI.intentFights = 0;
+  }
+  function clearIntent() {
+    AUI.intentState = null;
+    AUI.intentUntil = 0;
+  }
+  function intentEnforce(v, eventState) {
+    if (!AUI.intentState || Date.now() > AUI.intentUntil) return;
+    if (AUI.intentVideoId && CAP.videoId &&
+        AUI.intentVideoId !== CAP.videoId) { clearIntent(); return; }
+    if (AUI.scrubbing || AUI.holdSpeed) return;
+    try { if (adState.showing) return; } catch (e) {}
+    if (eventState === AUI.intentState) return;
+    if (AUI.intentState === 'playing' && nearEnd(v, 3)) return;
+    AUI.intentFights = (AUI.intentFights || 0) + 1;
+    if (AUI.intentFights > 20) {
+      log('intent lock: giving up after 20 fights');
+      clearIntent();
+      return;
+    }
+    log('intent lock: external ' + eventState +
+      ' reverted to ' + AUI.intentState);
+    try {
+      if (AUI.intentState === 'paused') v.pause(); else v.play();
+    } catch (e) {}
+  }
+  try { window.__ytnfIntent = function () {
+    return { state: AUI.intentState, until: AUI.intentUntil,
+      fights: AUI.intentFights };
+  }; } catch (e) {}
+
   function togglePlayPause() {
     AUI.resumeGuardUntil = 0; // a deliberate pause always sticks
     var v = syncVideo(); if (!v) return;
     var wantPlay = v.paused || v.ended;
+    setIntent(wantPlay ? 'playing' : 'paused');
     try { if (wantPlay) v.play(); else v.pause(); } catch (err) {}
     if (wantPlay) {
       // v2.10: verify the play actually took. After a miniplayer
@@ -4262,6 +4327,10 @@
     }
     var wasPlaying = !v.paused ||
       (AUI.lastPlayingAt && Date.now() - AUI.lastPlayingAt < 1500);
+    // v2.43: lock the exit state either way — a paused video
+    // must not auto-play on return to inline any more than a
+    // playing one may be paused by the exit.
+    setIntent(wasPlaying ? 'playing' : 'paused');
     if (!wasPlaying) return;
     // v2.21.1 (Kurt): a finished video with an empty queue was
     // still restarting. The exit can land a second or more
@@ -4280,7 +4349,15 @@
       try { if (v.paused) v.play(); } catch (e) {}
     }
     setTimeout(function () {
-      if (PREFS.resumeOnExit && v.paused && !nearEnd(v, 3)) {
+      // v2.43: this timer used to ignore a deliberate pause
+      // tapped inside the 300ms window and resume over it —
+      // half of the post-exit fight Kurt reported. A tap
+      // clears resumeGuardUntil and sets intent paused;
+      // either one vetoes the resume.
+      if (PREFS.resumeOnExit && AUI.resumeGuardUntil &&
+          Date.now() < AUI.resumeGuardUntil + 1000 &&
+          AUI.intentState !== 'paused' &&
+          v.paused && !nearEnd(v, 3)) {
         try { v.play(); } catch (e) {}
       }
     }, inEndZone ? 500 : 300);
@@ -4732,6 +4809,7 @@
           if (AUI.scrubX != null) scrubTo(AUI.scrubX, true); // exact final seek
           var v = syncVideo();
           if (v && AUI.wasPlaying && !nearEnd(v)) { try { v.play(); } catch (err) {} }
+          setIntent(AUI.wasPlaying ? 'playing' : 'paused');
           AUI.wasPlaying = false;
           AUI.lastActivity = Date.now();
           updateTransport();

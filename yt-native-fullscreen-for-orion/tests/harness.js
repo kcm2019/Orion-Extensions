@@ -349,14 +349,26 @@ const okFetch = (env) => (u) => {
     container.tagName = 'DIV'; container.id = 'movie_player';
     container.classList = { contains: () => false };
     container.querySelector = () => video;
-    const pageWin = { Element: FakeElement, Promise };
-    const pageCtx = vm.createContext({ window: pageWin });
+    const pageDoc = { documentElement: { dataset: {} }, dispatchEvent() {} };
+    const pageWin = { Element: FakeElement, Promise, CustomEvent: class { constructor(t) { this.type = t; } } };
+    const pageCtx = vm.createContext({ window: pageWin, document: pageDoc });
     pageWin.window = pageWin;
     vm.runInContext(code, pageCtx);
+    // v2.44 gate: no user intent -> YouTube asking on its own
+    // (e.g. at video start) is refused outright.
     container.requestFullscreen();
-    assert.strictEqual(video.entered, 1);
+    assert.strictEqual(video.entered, 0, 'no intent: forced fullscreen blocked');
+    assert.strictEqual(origCalls.length, 0, 'no intent: original not called either');
+    // Fresh explicit intent -> reroutes to native as before.
+    pageDoc.documentElement.dataset.ytnfFsIntent = String(Date.now());
+    container.requestFullscreen();
+    assert.strictEqual(video.entered, 1, 'fresh intent: native fullscreen');
     assert.strictEqual(origCalls.length, 0);
-    console.log('PASS 5 page patch reroutes player requestFullscreen');
+    // Stale intent (fullscreen was closed since) -> blocked.
+    pageDoc.documentElement.dataset.ytnfFsIntent = String(Date.now() - 10000);
+    container.requestFullscreen();
+    assert.strictEqual(video.entered, 1, 'stale intent: blocked until next click');
+    console.log('PASS 5 page patch reroutes player requestFullscreen (intent-gated)');
   }
 
   // 6. Captions attach, preferred = YouTube-selected, default + hidden
@@ -631,7 +643,7 @@ const okFetch = (env) => (u) => {
     }
     const mf = JSON.parse(fs.readFileSync(__dirname + '/../manifest.json', 'utf8'));
     assert.ok(mf.content_scripts[0].css.includes('player.css'), 'manifest loads player.css');
-    assert.strictEqual(mf.version, '2.43.0');
+    assert.strictEqual(mf.version, '2.44.0');
     console.log('PASS 16 reskin is paint-only, no YouTube control hidden or removed');
   }
 
@@ -1687,7 +1699,7 @@ const okFetch = (env) => (u) => {
       if (String(url).includes('raw.githubusercontent.com')) {
         return Promise.resolve({
           ok: true, status: 200,
-          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.44.0', update_link: 'https://example.com/yt-2.44.0.xpi' }] } } }),
+          json: async () => ({ addons: { 'yt-native-fullscreen@local': { updates: [{ version: '2.45.0', update_link: 'https://example.com/yt-2.45.0.xpi' }] } } }),
         });
       }
       return vtt(url);
@@ -1701,7 +1713,7 @@ const okFetch = (env) => (u) => {
     assert.ok(UPD, 'update checker loaded');
     assert.strictEqual(UPD.compareVersions('2.14.0', '2.9.0'), 1, 'version compare');
     const AUI = env.sandbox.window.__ytnfAUI;
-    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.44.0', 'newer version surfaced');
+    assert.ok(AUI.updateAvail && AUI.updateAvail.version === '2.45.0', 'newer version surfaced');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
     findAll(root, (c) => c.dataset && c.dataset.act === 'menu')[0].click();
     assert.ok(findAll(root, (c) => c.dataset && c.dataset.pick === 'update').length === 1,
@@ -1718,7 +1730,7 @@ const okFetch = (env) => (u) => {
     vm.runInContext(src, env.sandbox);
     await flush();
     const d = env.sandbox.window.__ytnfDiag();
-    assert.ok(d.includes('Version: 2.43.0'), 'diag version');
+    assert.ok(d.includes('Version: 2.44.0'), 'diag version');
     assert.ok(d.includes('Prefs:'), 'diag prefs');
     assert.ok(d.includes('--- log ---'), 'diag log section');
     const root = env.player.children.find((c) => c.id === 'ytnf-apple');
@@ -2802,5 +2814,39 @@ const okFetch = (env) => (u) => {
     console.log('PASS 101 sleep timer not fought by intent lock');
   }
 
-  console.log('ALL 92 TESTS PASS');
+  // 102. v2.44 fullscreen intent: explicit click publishes
+  // intent; closing fullscreen clears it (no re-fullscreen
+  // until the next click).
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const AUI = env.sandbox.window.__ytnfAUI;
+    const ds = env.sandbox.document.documentElement.dataset;
+    assert.strictEqual(ds.ytnfFsIntent, undefined, 'no intent before any click');
+    AUI.fsBtn.click();
+    assert.ok(+ds.ytnfFsIntent > 0, 'explicit click publishes intent');
+    (video.listeners.webkitendfullscreen || []).forEach((fn) => fn());
+    assert.strictEqual(ds.ytnfFsIntent, undefined, 'closing fullscreen clears intent');
+    console.log('PASS 102 fullscreen intent published on click, cleared on close');
+  }
+
+  // 103. Adopted elements get playsinline so iOS cannot
+  // force native fullscreen at playback start.
+  {
+    const video = makeVideo();
+    const env = makeEnv({ video, playerResponse: captionPR([ytTrack('en', '', 'English')]) });
+    env.sandbox.fetch = okFetch(env);
+    vm.runInContext(src, env.sandbox);
+    await flush();
+    const video2 = makeVideo();
+    env.swapVideo(video2);
+    env.sandbox.window.__ytnfAUI.syncVideo();
+    assert.strictEqual(video2.playsInline, true, 'playsinline set on adopted element');
+    console.log('PASS 103 playsinline enforced on adopt');
+  }
+
+  console.log('ALL 94 TESTS PASS');
 })().catch((e) => { console.error('FAIL', e); process.exit(1); });

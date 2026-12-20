@@ -54,7 +54,7 @@
     large: '480p', medium: '360p', small: '240p', tiny: '144p',
   };
 
-  var VERSION = '2.43.0';
+  var VERSION = '2.44.0';
   var LOGBUF = [];
   function log() {
     var msg = '';
@@ -990,7 +990,7 @@
     // v2.21.1 (Kurt): the user swiped the native player away —
     // an exit after this activation means hands off, never
     // force it back.
-    if (lastFsExitAt > lastActivation) {
+    if (lastFsExitAt > lastActivation || !fsIntentAt) {
       log('fs force: fullscreen was closed — not reactivating');
       fsCancelForce();
       return;
@@ -1026,11 +1026,39 @@
     } catch (e) { log('fs force step ' + step + ' threw:', e && e.message); }
   }
 
+  /* ---- fullscreen intent gate (v2.44, Kurt) ----
+   * iOS/YouTube forces native fullscreen when a video
+   * starts: YouTube calls requestFullscreen on the player
+   * and our page-world patch converted it to native
+   * fullscreen unconditionally. Same rule as the play
+   * intent lock: fullscreen ONLY on an explicit user
+   * action (our button, YouTube's button, double-click,
+   * f key — all funnel through activateNativeFullscreen).
+   * The intent timestamp is published on <html> dataset
+   * because the patch runs in the page world; closing
+   * fullscreen clears it, so nothing can re-fullscreen
+   * until the user clicks again. */
+  var fsIntentAt = 0;
+  function markFsIntent() {
+    fsIntentAt = Date.now();
+    try {
+      document.documentElement.dataset.ytnfFsIntent = String(fsIntentAt);
+    } catch (e) {}
+  }
+  function clearFsIntent() {
+    fsIntentAt = 0;
+    try { delete document.documentElement.dataset.ytnfFsIntent; } catch (e) {}
+  }
+  document.addEventListener('ytnf-fs-blocked', function () {
+    log('fullscreen gate: blocked a non-user fullscreen request');
+  });
+
   function activateNativeFullscreen() {
     var video = findVideo();
     if (!video) return false;
     if (fsIsFullscreen(video)) {
       fsCancelForce();
+      clearFsIntent();
       try {
         if (video.webkitDisplayingFullscreen ||
             video.webkitPresentationMode === 'fullscreen') {
@@ -1052,6 +1080,7 @@
         ? player
         : (typeof video.requestFullscreen === 'function' ? video : null);
       if (!target) return false;
+      markFsIntent();
       var nowFs = Date.now();
       if (nowFs - lastActivation < 500) return true;
       lastActivation = nowFs;
@@ -1073,6 +1102,7 @@
     var now = Date.now();
     if (now - lastActivation < 500) return true;
     lastActivation = now;
+    markFsIntent();
     fsCancelForce();
     try {
       video.webkitEnterFullscreen();
@@ -1143,7 +1173,7 @@
     var inFs = false;
     try { inFs = !!document.fullscreenElement; } catch (e) {}
     log('fullscreenchange -> ' + (inFs ? 'fullscreen' : 'inline'));
-    if (!inFs) lastFsExitAt = Date.now();
+    if (!inFs) { lastFsExitAt = Date.now(); clearFsIntent(); }
     try { applyOverlayScale(); } catch (e) {}
     try { if (AUI.root) showUI(); } catch (e) {}
   });
@@ -1199,14 +1229,32 @@
           (el.classList.contains('html5-video-player') || el.classList.contains('ytp-player-content'))) return true;
       return !!videoIn(el) && (el.id === 'movie_player' || !!el.querySelector('#movie_player, .html5-video-player'));
     }
+    function fsIntentFresh() {
+      // v2.44: the content script publishes the timestamp of
+      // the user's explicit fullscreen action on <html>.
+      // No fresh intent = YouTube/iOS asking on its own
+      // (e.g. at video start) = refuse.
+      try {
+        var t = +(document.documentElement.dataset.ytnfFsIntent || 0);
+        return t > 0 && (Date.now() - t) < 3000;
+      } catch (e) { return false; }
+    }
     var proto = window.Element && window.Element.prototype;
     if (!proto) return;
     ['requestFullscreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen'].forEach(function (name) {
       var original = proto[name];
       if (typeof original !== 'function') return;
       proto[name] = function () {
-        if (looksLikePlayer(this) && goNative(this)) {
-          return window.Promise ? window.Promise.resolve() : undefined;
+        if (looksLikePlayer(this)) {
+          if (!fsIntentFresh()) {
+            try {
+              document.dispatchEvent(new window.CustomEvent('ytnf-fs-blocked'));
+            } catch (e) {}
+            return window.Promise ? window.Promise.resolve() : undefined;
+          }
+          if (goNative(this)) {
+            return window.Promise ? window.Promise.resolve() : undefined;
+          }
         }
         return original.apply(this, arguments);
       };
@@ -2909,14 +2957,18 @@
       if (prev === 'fullscreen' && mode !== 'fullscreen') {
         lastFsExitAt = Date.now();
         fsCancelForce();
+        clearFsIntent();
       }
       if (mode === 'inline' && prev === 'picture-in-picture') onPresentationExit(v);
     });
     v.addEventListener('webkitendfullscreen', function () {
       // v2.21.1: closing fullscreen cancels any pending
       // force-fullscreen escalation — it must never reopen.
+      // v2.44: closing also clears fullscreen intent — no
+      // re-fullscreen until the user clicks again.
       lastFsExitAt = Date.now();
       fsCancelForce();
+      clearFsIntent();
       onPresentationExit(v);
     });
     v.addEventListener('ended', function () { AUI.endedAt = Date.now(); updateTransport(); showUI(); });
@@ -2943,6 +2995,13 @@
     if (!v || v === CAP.video) return false;
     CAP.video = v;
     clearIntent(); // v2.43: a new element is a new context
+    // v2.44: without playsinline, iOS may force native
+    // fullscreen when playback starts. YouTube normally
+    // sets it; make sure a swapped element keeps it.
+    try {
+      v.playsInline = true;
+      if (typeof v.setAttribute === 'function') v.setAttribute('playsinline', '');
+    } catch (e) {}
     wireTransport(v);
     enforceSpeed();
     // Per-video UI state: a settings page or panel left open for

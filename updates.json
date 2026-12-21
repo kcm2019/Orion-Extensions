@@ -236,6 +236,10 @@
         {
           "version": "1.21.8",
           "update_link": "https://muse.ai/files/665768643292256/29732159493081668/4agy442z69kxr5g0ss538ael/beautiful-reader-orion-1.21.8.xpi"
+        },
+        {
+          "version": "1.21.9",
+          "update_link": "https://muse.ai/files/665768643292256/2988163068208569/po6lumd78bmces6bu8lrljry/beautiful-reader-1.21.9.xpi"
         }
       ]
     }

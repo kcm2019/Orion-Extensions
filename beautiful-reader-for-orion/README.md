@@ -1,3 +1,14 @@
+# MOVED — Beautiful Reader now lives in its own repo
+
+**https://github.com/kcm2019/Beautiful-Reader** (v1.21.9+,
+Firefox + Orion). This folder is the frozen v1.21.8 copy and
+will not be updated. The update feed entry above 1.21.8 in
+this repo's `updates.json` exists only so existing installs
+discover the move; new versions check the feed in the new
+repo.
+
+---
+
 # Beautiful Reader for Orion — v1.21.8
 
 ## What's new in v1.21.8
